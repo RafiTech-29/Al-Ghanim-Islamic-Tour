@@ -26,9 +26,12 @@ import {
   subscribeToGallery, 
   addGalleryItemToFirestore, 
   updateGalleryItemInFirestore, 
-  deleteGalleryItemFromFirestore
+  deleteGalleryItemFromFirestore,
+  restoreDefaultGalleryToFirestore
 } from '../../lib/firestoreService';
 import { compressImageFile } from '../../utils/imageCompressor';
+import { GALLERY_DATA } from '../../data/packagesData';
+import { isValidHttpUrl, isValidImageSource } from '../../utils/urlValidation';
 
 export const AdminGalleryCMS: React.FC = () => {
   const [gallery, setGallery] = useState<GalleryPhotoItem[]>([]);
@@ -43,6 +46,12 @@ export const AdminGalleryCMS: React.FC = () => {
   const [modalMode, setModalMode] = useState<'create' | 'edit'>('create');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [previewItem, setPreviewItem] = useState<GalleryPhotoItem | null>(null);
+  const [restoreConfirmOpen, setRestoreConfirmOpen] = useState(false);
+  const [restoreError, setRestoreError] = useState('');
+  const [isRestoringDefaults, setIsRestoringDefaults] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [deleteError, setDeleteError] = useState('');
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const [deleteConfirm, setDeleteConfirm] = useState<{ isOpen: boolean; id: string; title: string }>({
     isOpen: false,
@@ -85,6 +94,7 @@ export const AdminGalleryCMS: React.FC = () => {
   };
 
   const handleOpenCreate = () => {
+    setFormError('');
     setModalMode('create');
     setEditingId(null);
     setFormData({
@@ -105,6 +115,7 @@ export const AdminGalleryCMS: React.FC = () => {
   };
 
   const handleOpenEdit = (item: GalleryPhotoItem) => {
+    setFormError('');
     setModalMode('edit');
     setEditingId(item.id);
     setFormData({
@@ -142,31 +153,71 @@ export const AdminGalleryCMS: React.FC = () => {
     }
   };
 
+  const getVideoEmbedUrl = (value: string): string | null => {
+    try {
+      const url = new URL(value);
+      const hostname = url.hostname.toLowerCase();
+      if (hostname === 'youtu.be' || hostname === 'www.youtu.be') {
+        const videoId = url.pathname.slice(1);
+        return /^[A-Za-z0-9_-]+$/.test(videoId) ? `https://www.youtube-nocookie.com/embed/${videoId}` : null;
+      }
+      if (['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtube-nocookie.com', 'www.youtube-nocookie.com'].includes(hostname)) {
+        const videoId = url.searchParams.get('v') || url.pathname.match(/\/(?:embed|shorts)\/([^/]+)/)?.[1];
+        return videoId && /^[A-Za-z0-9_-]+$/.test(videoId) ? `https://www.youtube-nocookie.com/embed/${videoId}` : null;
+      }
+      if (['vimeo.com', 'www.vimeo.com', 'player.vimeo.com'].includes(hostname)) {
+        const videoId = url.pathname.split('/').filter(Boolean).pop();
+        return videoId && /^\d+$/.test(videoId) ? `https://player.vimeo.com/video/${videoId}` : null;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  };
+  const previewVideoUrl = previewItem?.videoUrl && isValidHttpUrl(previewItem.videoUrl)
+    ? previewItem.videoUrl
+    : '';
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const locationClean = (formData.location || '').trim();
     if (!formData.title.trim()) {
-      showToast('Harap isi judul momen dokumentasi!');
+      setFormError('Harap isi judul momen dokumentasi.');
       return;
     }
-    if (!formData.image.trim()) {
-      showToast('Harap pilih atau upload foto dokumentasi!');
+    if (!locationClean) {
+      setFormError('Harap isi lokasi spesifik momen dokumentasi.');
       return;
     }
+    if (!isValidImageSource(formData.image)) {
+      setFormError('Sumber foto dokumentasi tidak valid. Gunakan URL HTTP(S), path lokal, atau unggah gambar.');
+      return;
+    }
+    if (formData.mediaType === 'video' && !formData.videoUrl?.trim()) {
+      setFormError('URL video wajib diisi untuk dokumentasi bertipe video.');
+      return;
+    }
+    if (formData.videoUrl?.trim() && !isValidHttpUrl(formData.videoUrl)) {
+      setFormError('URL video tidak valid. Gunakan tautan HTTP(S) yang lengkap.');
+      return;
+    }
+    setFormError('');
+    const payload = { ...formData, title: formData.title.trim(), location: locationClean };
 
     setIsSaving(true);
 
     // Optimistic UI update
     if (modalMode === 'edit' && editingId) {
-      setGallery(prev => prev.map(item => item.id === editingId ? { ...item, ...formData, id: editingId } : item));
+      setGallery(prev => prev.map(item => item.id === editingId ? { ...item, ...payload, id: editingId } : item));
     }
 
     try {
       if (modalMode === 'create') {
-        const newId = await addGalleryItemToFirestore(formData);
-        setGallery(prev => [{ ...formData, id: newId }, ...prev]);
+        const newId = await addGalleryItemToFirestore(payload);
+        setGallery(prev => [{ ...payload, id: newId }, ...prev]);
         showToast('✓ Dokumentasi baru berhasil ditambahkan ke Galeri Real!');
       } else if (modalMode === 'edit' && editingId) {
-        await updateGalleryItemInFirestore(editingId, formData);
+        await updateGalleryItemInFirestore(editingId, payload);
         showToast('✓ Data dokumentasi berhasil diperbarui!');
       }
       setIsModalOpen(false);
@@ -176,7 +227,7 @@ export const AdminGalleryCMS: React.FC = () => {
         const previous = gallery.find(item => item.id === editingId);
         if (previous) setGallery(items => items.map(item => item.id === editingId ? previous : item));
       }
-      showToast('Gagal menyimpan dokumentasi. Silakan coba lagi.');
+      showToast('Gagal menyimpan dokumentasi ke Firestore. Data sebelumnya dipulihkan; silakan coba lagi.');
     } finally {
       setIsSaving(false);
     }
@@ -184,13 +235,42 @@ export const AdminGalleryCMS: React.FC = () => {
 
   const confirmDelete = async () => {
     if (!deleteConfirm.id) return;
+    setDeleteError('');
+    setIsDeleting(true);
     try {
       await deleteGalleryItemFromFirestore(deleteConfirm.id);
       showToast(`✓ Dokumentasi "${deleteConfirm.title}" berhasil dihapus.`);
       setDeleteConfirm({ isOpen: false, id: '', title: '' });
     } catch (err) {
       console.error(err);
-      showToast('Gagal menghapus dokumentasi.');
+      setDeleteError('Gagal menghapus dokumentasi dari Firestore. Data tetap tersimpan; periksa koneksi lalu coba lagi.');
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  const restoreDefaultGallery = async () => {
+    setRestoreError('');
+    setIsRestoringDefaults(true);
+    try {
+      await restoreDefaultGalleryToFirestore();
+      setGallery((current) => {
+        const restored = [...current];
+        GALLERY_DATA.forEach((item) => {
+          const index = restored.findIndex((galleryItem) => galleryItem.id === item.id);
+          const defaultItem = { ...item, isActive: true, isArchived: false, isDeleted: false };
+          if (index >= 0) restored[index] = { ...restored[index], ...defaultItem };
+          else restored.push(defaultItem);
+        });
+        return restored;
+      });
+      setRestoreConfirmOpen(false);
+      showToast('Dokumentasi galeri bawaan berhasil dipulihkan.');
+    } catch (error) {
+      console.error('Error restoring default gallery:', error);
+      setRestoreError('Gagal memulihkan galeri bawaan dari Firestore. Periksa koneksi lalu coba lagi.');
+    } finally {
+      setIsRestoringDefaults(false);
     }
   };
 
@@ -225,7 +305,7 @@ export const AdminGalleryCMS: React.FC = () => {
     } catch (err) {
       console.error('Error changing gallery visibility:', err);
       setGallery(previous => previous.map(photo => photo.id === item.id ? item : photo));
-      showToast('Gagal mengubah status dokumentasi.');
+      showToast('Gagal menyimpan perubahan status dokumentasi ke Firestore. Status sebelumnya dipulihkan.');
     }
   };
 
@@ -233,9 +313,31 @@ export const AdminGalleryCMS: React.FC = () => {
     <div className="space-y-6">
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed top-24 right-6 z-50 bg-[#1A1A1A] text-white px-5 py-3 rounded-xl shadow-2xl border border-[#A67C52] text-xs font-semibold flex items-center gap-2 animate-bounce">
-          <CheckCircle2 className="w-4 h-4 text-[#A67C52]" />
+        <div className={`fixed top-24 right-6 z-50 bg-[#1A1A1A] text-white px-5 py-3 rounded-xl shadow-2xl text-xs font-semibold flex items-center gap-2 animate-bounce ${toastMessage.startsWith('Gagal') ? 'border border-rose-500' : 'border border-[#A67C52]'}`}>
+          {toastMessage.startsWith('Gagal')
+            ? <AlertCircle className="w-4 h-4 text-rose-400" />
+            : <CheckCircle2 className="w-4 h-4 text-[#A67C52]" />}
           <span>{toastMessage}</span>
+        </div>
+      )}
+
+      {restoreConfirmOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-gray-200">
+            <h3 className="font-serif-luxury text-lg font-bold text-[#1A1A1A]">Pulihkan Dokumentasi Bawaan?</h3>
+            <p className="text-xs text-gray-600">
+              Item galeri bawaan yang hilang atau terhapus akan ditambahkan kembali. Dokumentasi lain tidak dihapus.
+            </p>
+            {restoreError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">{restoreError}</p>}
+            <div className="flex justify-end gap-3">
+              <button type="button" disabled={isRestoringDefaults} onClick={() => setRestoreConfirmOpen(false)} className="px-4 py-2 rounded-xl bg-gray-100 text-gray-700 text-xs font-semibold disabled:opacity-60">
+                Batal
+              </button>
+              <button type="button" disabled={isRestoringDefaults} onClick={() => void restoreDefaultGallery()} className="px-4 py-2 rounded-xl bg-[#A67C52] text-white text-xs font-bold disabled:opacity-60">
+                {isRestoringDefaults ? 'Memulihkan...' : 'Pulihkan'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -256,6 +358,14 @@ export const AdminGalleryCMS: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
+          <button
+            type="button"
+            onClick={() => { setRestoreError(''); setRestoreConfirmOpen(true); }}
+            className="px-4 py-3 rounded-xl border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 text-xs font-bold flex items-center gap-2 cursor-pointer"
+          >
+            <RefreshCw className="w-4 h-4" />
+            <span>Pulihkan Galeri Bawaan</span>
+          </button>
           <button
             onClick={handleOpenCreate}
             className="px-5 py-3 rounded-xl bg-[#A67C52] hover:bg-[#8E653E] text-white text-xs font-bold uppercase tracking-wider flex items-center gap-2 shadow-md transition-all cursor-pointer"
@@ -352,6 +462,7 @@ export const AdminGalleryCMS: React.FC = () => {
             <option value="Keberangkatan">Bandara Soetta &amp; Lounge</option>
             <option value="Manasik">Manasik Akbar Garut &amp; Bandung</option>
             <option value="Thaif">Wisata Religi Thaif</option>
+            <option value="Ziarah">Ziarah Jabal Uhud &amp; Quba</option>
           </select>
         </div>
       </div>
@@ -388,6 +499,18 @@ export const AdminGalleryCMS: React.FC = () => {
                   className="w-full h-full object-cover object-center group-hover:scale-103 transition-transform duration-500 opacity-90 group-hover:opacity-100"
                   referrerPolicy="no-referrer"
                 />
+                <button
+                  type="button"
+                  onClick={() => setPreviewItem(item)}
+                  aria-label={`Lihat ${item.mediaType === 'video' ? 'video' : 'foto'} ${item.title}`}
+                  className="absolute inset-0 cursor-pointer"
+                >
+                  {item.mediaType === 'video' && (
+                    <span className="absolute inset-0 flex items-center justify-center bg-black/10">
+                      <PlayCircle className="w-12 h-12 text-white drop-shadow-lg" />
+                    </span>
+                  )}
+                </button>
                 <div className="absolute top-3 left-3 flex gap-1.5">
                   <span className="px-2.5 py-0.5 rounded-full bg-black/70 text-[#A67C52] font-bold text-[10px] uppercase tracking-wider backdrop-blur-xs">
                     {item.category}
@@ -500,7 +623,8 @@ export const AdminGalleryCMS: React.FC = () => {
             </div>
 
             {/* Form */}
-            <form onSubmit={handleSubmit} className="p-6 space-y-5">
+            <form noValidate onSubmit={handleSubmit} className="p-6 space-y-5">
+              {formError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">{formError}</p>}
               {/* Judul Momen */}
               <div>
                 <label className="block text-xs font-bold uppercase text-[#1A1A1A] mb-1.5">
@@ -555,7 +679,7 @@ export const AdminGalleryCMS: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold uppercase text-[#1A1A1A] mb-1.5">
-                    Lokasi Spesifik
+                    Lokasi Spesifik *
                   </label>
                   <input
                     type="text"
@@ -738,6 +862,7 @@ export const AdminGalleryCMS: React.FC = () => {
                 Apakah Anda yakin ingin menghapus foto dokumentasi <strong>"{deleteConfirm.title}"</strong> dari galeri publik?
               </p>
             </div>
+            {deleteError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-left text-xs text-rose-700">{deleteError}</p>}
             <div className="grid grid-cols-2 gap-3 pt-2">
               <button
                 onClick={() => setDeleteConfirm({ isOpen: false, id: '', title: '' })}
@@ -747,9 +872,10 @@ export const AdminGalleryCMS: React.FC = () => {
               </button>
               <button
                 onClick={confirmDelete}
-                className="py-3 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold uppercase tracking-wider shadow-md cursor-pointer"
+                disabled={isDeleting}
+                className="py-3 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs font-bold uppercase tracking-wider shadow-md cursor-pointer disabled:cursor-not-allowed"
               >
-                Ya, Hapus
+                {isDeleting ? 'Menghapus...' : 'Ya, Hapus'}
               </button>
             </div>
           </div>
@@ -773,12 +899,33 @@ export const AdminGalleryCMS: React.FC = () => {
               <X className="w-4 h-4" />
             </button>
             <div className="relative max-h-[62vh] sm:max-h-[66vh] w-full flex items-center justify-center overflow-hidden rounded-xl bg-black">
-              <img
-                src={previewItem.image}
-                alt={previewItem.title}
-                className="max-h-[62vh] sm:max-h-[66vh] max-w-full w-auto h-auto object-contain rounded-xl mx-auto"
-                referrerPolicy="no-referrer"
-              />
+              {previewItem.mediaType === 'video' && previewVideoUrl ? (
+                getVideoEmbedUrl(previewVideoUrl) ? (
+                  <iframe
+                    src={getVideoEmbedUrl(previewVideoUrl) || undefined}
+                    title={previewItem.title}
+                    className="w-[80vw] max-w-3xl aspect-video"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                    allowFullScreen
+                  />
+                ) : /\.(mp4|webm|mov|ogg)(?:$|[?#])/i.test(previewVideoUrl) ? (
+                  <video src={previewVideoUrl} poster={previewItem.image} controls playsInline className="max-h-[66vh] max-w-full" />
+                ) : (
+                  <div className="p-8 text-center text-white space-y-3">
+                    <p className="text-sm">Video tersedia melalui tautan eksternal.</p>
+                    <a href={previewVideoUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-lg bg-[#A67C52] px-4 py-2 text-xs font-bold text-white">
+                      Buka Video <ExternalLink className="w-4 h-4" />
+                    </a>
+                  </div>
+                )
+              ) : (
+                <img
+                  src={previewItem.image}
+                  alt={previewItem.title}
+                  className="max-h-[62vh] sm:max-h-[66vh] max-w-full w-auto h-auto object-contain rounded-xl mx-auto"
+                  referrerPolicy="no-referrer"
+                />
+              )}
             </div>
             <div className="pt-3 pb-1 px-2 text-center space-y-1 w-full max-w-lg text-white">
               <span className="text-[10px] uppercase font-bold text-[#DFC386] tracking-wider px-2.5 py-0.5 rounded-full bg-white/10 inline-block">

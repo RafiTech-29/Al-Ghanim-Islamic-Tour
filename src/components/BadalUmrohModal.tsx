@@ -36,10 +36,8 @@ export const BadalUmrohModal = ({ isOpen, onClose, packageData }: BadalUmrohModa
       setLivePackage(packageData);
     }
     const unsubscribe = subscribeToPackages((items) => {
-      const found = items.find(p => p.isActive !== false && (p.category === 'badal-umroh' || p.id.includes('badal') || p.title.toLowerCase().includes('badal')));
-      if (found) {
-        setLivePackage(found);
-      }
+      const found = items.find(p => p.isActive !== false && p.isArchived !== true && (p.category === 'badal-umroh' || p.id.includes('badal') || p.title.toLowerCase().includes('badal')));
+      setLivePackage(found || null);
     });
     return () => unsubscribe();
   }, [packageData]);

@@ -63,14 +63,24 @@ export const PartnershipSection: React.FC<PartnershipSectionProps> = ({
   const [notes, setNotes] = useState('');
   const [isSuccess, setIsSuccess] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [downloadingProgram, setDownloadingProgram] = useState<string | null>(null);
   const [downloadSuccessProgram, setDownloadSuccessProgram] = useState<string | null>(null);
 
+  const getPartnerWhatsAppUrl = () => {
+    const message = `Halo Manajemen Kemitraan ALGHANIM (Supported by Mandala 525), saya berminat mendaftar Program Kemitraan: *${activeType.toUpperCase()}*.\nNama: ${fullName.trim()}\nNo. WA: ${phone.trim()}\nKota/Domisili: ${city.trim()}\nPengalaman/Rencana: ${notes.trim() || '-'}`;
+    return `https://wa.me/628131670218?text=${encodeURIComponent(message)}`;
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fullName || !phone) return;
+    if (!fullName.trim() || !phone.trim() || !city.trim()) {
+      setSubmitError('Nama, nomor WhatsApp, dan kota/domisili wajib diisi.');
+      return;
+    }
 
     setIsSubmitting(true);
+    setSubmitError(null);
     const tierMap: Record<'cabang' | 'agen' | 'marketer', 'Cabang' | 'Agen' | 'Marketer Syiar'> = {
       'cabang': 'Cabang',
       'agen': 'Agen',
@@ -80,9 +90,9 @@ export const PartnershipSection: React.FC<PartnershipSectionProps> = ({
     try {
       // 1. Simpan ke database Firestore secara realtime
       await addPartnerRegistrationToFirestore({
-        name: fullName,
-        phone: phone,
-        city: city || 'Garut / Luar Kota',
+        name: fullName.trim(),
+        phone: phone.trim(),
+        city: city.trim(),
         tier: tierMap[activeType],
         experience: notes || 'Pendaftaran kemitraan baru via web.',
         status: 'Menunggu Verifikasi',
@@ -92,15 +102,13 @@ export const PartnershipSection: React.FC<PartnershipSectionProps> = ({
         pendingCommission: 'Rp 0',
         binaanJamaah: []
       });
+      setIsSuccess(true);
+      window.open(getPartnerWhatsAppUrl(), '_blank');
     } catch (err) {
-      console.warn('Could not save to firestore, proceeding with WA:', err);
+      console.error('Could not save partnership registration to Firestore:', err);
+      setSubmitError('Pendaftaran belum berhasil disimpan. Silakan coba kembali atau kirim data melalui WhatsApp.');
     } finally {
       setIsSubmitting(false);
-      setIsSuccess(true);
-
-      // 2. Hubungkan ke WhatsApp
-      const message = `Halo Manajemen Kemitraan ALGHANIM (Supported by Mandala 525), saya berminat mendaftar Program Kemitraan: *${activeType.toUpperCase()}*.%0ANama: ${encodeURIComponent(fullName)}%0ANo. WA: ${encodeURIComponent(phone)}%0AKota/Domisili: ${encodeURIComponent(city || '-')}%0APengalaman/Rencana: ${encodeURIComponent(notes || '-')}`;
-      window.open(`https://wa.me/628131670218?text=${message}`, '_blank');
     }
   };
 
@@ -169,6 +177,15 @@ export const PartnershipSection: React.FC<PartnershipSectionProps> = ({
         </div>
 
         <div className="w-full md:w-auto flex flex-col sm:flex-row items-center gap-3">
+          <a
+            href={`https://wa.me/628131670218?text=${encodeURIComponent('Halo Manajemen Kemitraan ALGHANIM, saya ingin berkonsultasi mengenai program kemitraan.')}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full sm:w-auto px-6 py-3 rounded-xl border border-amber-400 text-amber-200 hover:bg-white/10 font-extrabold text-xs sm:text-sm uppercase tracking-wider flex items-center justify-center gap-2 transition-all whitespace-nowrap"
+          >
+            <Phone className="w-4 h-4" />
+            <span>Konsultasi WA Manajemen</span>
+          </a>
           <button
             type="button"
             onClick={() => {
@@ -348,8 +365,17 @@ export const PartnershipSection: React.FC<PartnershipSectionProps> = ({
             </div>
             <h4 className="font-serif-luxury text-xl font-bold text-[#1A1A1A]">Pendaftaran Berhasil Terkirim!</h4>
             <p className="text-xs text-gray-600">
-              Terima kasih Bapak/Ibu <strong>{fullName}</strong>. Data Anda sudah tersimpan di database kami dan kami telah membuka sesi chat WhatsApp untuk konfirmasi berkas.
+              Terima kasih Bapak/Ibu <strong>{fullName}</strong>. Data Anda sudah tersimpan di database kami. Gunakan tombol WhatsApp di bawah untuk melanjutkan konfirmasi berkas.
             </p>
+            <a
+              href={getPartnerWhatsAppUrl()}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-[#25D366] hover:bg-[#20ba59] text-white text-xs font-bold uppercase tracking-wider"
+            >
+              <Phone className="w-4 h-4" />
+              Lanjutkan Chat WhatsApp
+            </a>
             <button
               onClick={() => {
                 setIsSuccess(false);
@@ -365,6 +391,20 @@ export const PartnershipSection: React.FC<PartnershipSectionProps> = ({
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="max-w-2xl mx-auto space-y-4 text-xs">
+            {submitError && (
+              <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-800 space-y-3">
+                <p>{submitError}</p>
+                <a
+                  href={getPartnerWhatsAppUrl()}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 rounded-lg bg-[#25D366] px-4 py-2 text-white font-bold"
+                >
+                  <Phone className="w-4 h-4" />
+                  Kirim via WA
+                </a>
+              </div>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-1.5 rounded-2xl bg-white border border-gray-200">
               <button
                 type="button"
@@ -521,7 +561,7 @@ export const PartnershipSection: React.FC<PartnershipSectionProps> = ({
             </div>
             <div className="pt-3 mt-3 border-t border-gray-100 flex items-center justify-between">
               <a
-                href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(OFFICES_DATA.bandung.address)}`}
+                href={OFFICES_DATA.bandung.mapsUrl}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1 text-xs font-bold text-[#A67C52] hover:text-[#8E653E] transition-colors"

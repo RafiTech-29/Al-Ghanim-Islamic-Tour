@@ -23,6 +23,10 @@ export function isCustomItineraryAvailable(pkg: PackageScheduleItem | null | und
 function downloadOrOpenFile(url: string, filename: string): boolean {
   try {
     const trimmed = url.trim();
+    if (!/^(https?:\/\/|data:|\/)/i.test(trimmed)) {
+      return false;
+    }
+
     if (trimmed.startsWith('data:')) {
       // Data URL (Base64 file)
       const link = document.createElement('a');

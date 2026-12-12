@@ -63,9 +63,9 @@ export const Hero = ({ onSearch, onExplorePackages, onOpenConsultation, onOpenAb
     e.preventDefault();
     if (onSearch) {
       onSearch(selectedCategory, selectedMonth);
-    } else {
-      onExplorePackages();
+      return;
     }
+    onExplorePackages();
     const target = document.getElementById('katalog-unggulan-section') || document.getElementById('banyak-pilihan-paket');
     if (target) {
       target.scrollIntoView({ behavior: 'smooth', block: 'start' });

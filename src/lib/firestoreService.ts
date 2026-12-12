@@ -10,7 +10,8 @@ import {
   serverTimestamp,
   getDocs,
   setDoc,
-  deleteField
+  deleteField,
+  runTransaction
 } from 'firebase/firestore';
 import { db, auth } from './firebase';
 import { JamaahProgressItem, InquiryItem, PartnerRegistrationItem, PackageScheduleItem, PromoBannerItem, GalleryPhotoItem, TestimonialItem } from '../types';
@@ -81,6 +82,8 @@ const GALLERY_COLLECTION = 'gallery';
 const TESTIMONIALS_COLLECTION = 'testimonials';
 
 let isSeedingInProgress = false;
+const packageRestoresInProgress = new Set<string>();
+const defaultPackageCategoriesToRestore = new Set(['haji-khusus', 'umroh-custom', 'tabungan', 'badal-umroh']);
 
 
 /**
@@ -402,6 +405,63 @@ export async function addJamaahToFirestore(jamaah: Omit<JamaahProgressItem, 'id'
   }
 }
 
+export async function convertInquiryToJamaahInFirestore(
+  inquiryId: string,
+  jamaah: Omit<JamaahProgressItem, 'id'>
+): Promise<string> {
+  try {
+    if (!/^\d{16}$/.test(jamaah.ktp.trim())) {
+      throw new Error('A valid 16-digit NIK is required to convert an inquiry to the manifest.');
+    }
+
+    const inquiryRef = doc(db, INQUIRIES_COLLECTION, inquiryId);
+    const jamaahRef = doc(db, JAMAAH_COLLECTION, `lead-${inquiryId}`);
+    const now = new Date();
+
+    await runTransaction(db, async (transaction) => {
+      const [inquirySnapshot, jamaahSnapshot] = await Promise.all([
+        transaction.get(inquiryRef),
+        transaction.get(jamaahRef)
+      ]);
+
+      if (!inquirySnapshot.exists()) {
+        throw new Error(`Inquiry ${inquiryId} was not found.`);
+      }
+
+      if (jamaahSnapshot.exists() && jamaahSnapshot.data().sourceInquiryId !== inquiryId) {
+        throw new Error(`Manifest document for inquiry ${inquiryId} is already in use.`);
+      }
+
+      if (!jamaahSnapshot.exists()) {
+        transaction.set(jamaahRef, sanitizeFirestorePayload({
+          ...jamaah,
+          sourceInquiryId: inquiryId,
+          createdAt: serverTimestamp(),
+          createdTimestamp: now.getTime(),
+          createdAtFormatted: now.toLocaleString('id-ID', {
+            day: 'numeric',
+            month: 'short',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit'
+          })
+        }));
+      }
+
+      transaction.set(inquiryRef, {
+        status: 'Selesai',
+        convertedToJamaahId: jamaahRef.id,
+        updatedAt: serverTimestamp()
+      }, { merge: true });
+    });
+
+    return jamaahRef.id;
+  } catch (error) {
+    console.error('Error converting inquiry to jamaah in Firestore:', error);
+    throw error;
+  }
+}
+
 export async function updateJamaahInFirestore(id: string, updates: Partial<JamaahProgressItem>) {
   try {
     const docRef = doc(db, JAMAAH_COLLECTION, id);
@@ -427,6 +487,20 @@ export async function deleteJamaahFromFirestore(id: string) {
     }, { merge: true });
   } catch (error) {
     console.error('Error soft-deleting jamaah from Firestore:', error);
+    throw error;
+  }
+}
+
+export async function setJamaahArchivedInFirestore(id: string, isArchived: boolean) {
+  try {
+    const docRef = doc(db, JAMAAH_COLLECTION, id);
+    await setDoc(docRef, {
+      isArchived,
+      archivedAt: isArchived ? serverTimestamp() : deleteField(),
+      updatedAt: serverTimestamp()
+    }, { merge: true });
+  } catch (error) {
+    console.error('Error updating jamaah archive status:', error);
     throw error;
   }
 }
@@ -687,6 +761,35 @@ export async function deletePartnerFromFirestore(id: string) {
   }
 }
 
+export async function deleteMultiplePartnersFromFirestore(ids: string[]) {
+  try {
+    await Promise.all(ids.map(async (id) => {
+      const docRef = doc(db, PARTNERS_COLLECTION, id);
+      await setDoc(docRef, {
+        isDeleted: true,
+        deletedAt: serverTimestamp()
+      }, { merge: true });
+    }));
+  } catch (error) {
+    console.error('Error batch soft-deleting partner registrations from Firestore:', error);
+    throw error;
+  }
+}
+
+export async function setPartnerArchivedInFirestore(id: string, isArchived: boolean) {
+  try {
+    const docRef = doc(db, PARTNERS_COLLECTION, id);
+    await setDoc(docRef, {
+      isArchived,
+      archivedAt: isArchived ? serverTimestamp() : deleteField(),
+      updatedAt: serverTimestamp()
+    }, { merge: true });
+  } catch (error) {
+    console.error('Error updating partner archive status:', error);
+    throw error;
+  }
+}
+
 // ---------------- PACKAGES REALTIME SYNC (CMS) ----------------
 
 export function subscribeToPackages(callback: (items: PackageScheduleItem[]) => void) {
@@ -696,12 +799,66 @@ export function subscribeToPackages(callback: (items: PackageScheduleItem[]) => 
   return onSnapshot(q, async (snapshot) => {
     if (!snapshot.empty) {
       hasInitialized = true;
-      const items: PackageScheduleItem[] = [];
-      snapshot.forEach((docSnap) => {
-        const data = docSnap.data() as Omit<PackageScheduleItem, 'id'>;
-        if (!data.isDeleted) {
-          items.push({ id: docSnap.id, ...data });
+      const storedItems = snapshot.docs.map((docSnap) => ({
+        id: docSnap.id,
+        ...docSnap.data()
+      } as PackageScheduleItem));
+      const storedById = new Map(storedItems.map((item) => [item.id, item]));
+      const defaultIds = new Set(DETAILED_SCHEDULES.map((item) => item.id));
+      const categoriesWithActivePackages = new Set(
+        storedItems
+          .filter((item) => !item.isDeleted && item.isActive !== false && item.isArchived !== true)
+          .map((item) => item.category)
+      );
+      DETAILED_SCHEDULES.forEach((item) => {
+        if (!storedById.has(item.id)) categoriesWithActivePackages.add(item.category);
+      });
+
+      const legacyArchivedDefaults = storedItems.filter((item) =>
+        defaultIds.has(item.id) &&
+        defaultPackageCategoriesToRestore.has(item.category) &&
+        !item.isDeleted &&
+        (item.isArchived === true || item.isActive === false) &&
+        item.archiveStatusManaged !== true &&
+        !categoriesWithActivePackages.has(item.category) &&
+        !packageRestoresInProgress.has(item.id)
+      );
+      const restoredIds = new Set<string>();
+      legacyArchivedDefaults.forEach((item) => packageRestoresInProgress.add(item.id));
+      for (const item of legacyArchivedDefaults) {
+        try {
+          await updatePackageInFirestore(item.id, {
+            isActive: true,
+            isArchived: false,
+            archivedAt: null,
+            archiveStatusManaged: true
+          });
+          restoredIds.add(item.id);
+        } catch (error) {
+          console.error(`Could not restore default ${item.category} package "${item.id}" from archive:`, error);
+        } finally {
+          packageRestoresInProgress.delete(item.id);
         }
+      }
+
+      const items: PackageScheduleItem[] = [];
+
+      DETAILED_SCHEDULES.forEach((defaultItem) => {
+        const storedItem = storedById.get(defaultItem.id);
+        if (storedItem?.isDeleted) return;
+
+        const mergedItem = storedItem ? { ...defaultItem, ...storedItem } : defaultItem;
+        if (restoredIds.has(defaultItem.id)) {
+          mergedItem.isActive = true;
+          mergedItem.isArchived = false;
+          mergedItem.archiveStatusManaged = true;
+        }
+        if (!mergedItem.image?.trim()) mergedItem.image = defaultItem.image;
+        items.push(mergedItem);
+      });
+
+      storedItems.forEach((item) => {
+        if (!defaultIds.has(item.id) && !item.isDeleted) items.push(item);
       });
       callback(items);
     } else {
@@ -936,6 +1093,8 @@ export async function restoreDefaultGalleryToFirestore() {
       await setDoc(doc(db, GALLERY_COLLECTION, item.id), sanitizeFirestorePayload({
         ...item,
         isDeleted: false,
+        isActive: true,
+        isArchived: false,
         updatedAt: serverTimestamp()
       }), { merge: true });
     }
@@ -957,7 +1116,7 @@ export interface AdminAuthConfig {
   lastChangedBy?: string;
 }
 
-export const DEFAULT_ADMIN_PASSWORDS = ['alghanim2026', 'garut525', 'admin'];
+export const DEFAULT_ADMIN_PASSWORDS = ['alghanim2026', 'garut525'];
 
 export function subscribeToAdminAuth(callback: (config: AdminAuthConfig | null) => void) {
   const docRef = doc(db, SETTINGS_COLLECTION, ADMIN_AUTH_DOC);
@@ -1054,6 +1213,9 @@ export async function updateTestimonialInFirestore(id: string, updates: Partial<
     const docRef = doc(db, TESTIMONIALS_COLLECTION, id);
     const cleaned = sanitizeFirestorePayload({ ...updates, id, updatedAt: serverTimestamp() });
     delete cleaned.id;
+    if (Object.prototype.hasOwnProperty.call(updates, 'adminReply') && updates.adminReply == null) {
+      cleaned.adminReply = deleteField();
+    }
     await setDoc(docRef, cleaned, { merge: true });
   } catch (error) {
     console.error('Error updating testimonial in Firestore:', error);
@@ -1073,5 +1235,3 @@ export async function deleteTestimonialFromFirestore(id: string) {
     throw error;
   }
 }
-
-

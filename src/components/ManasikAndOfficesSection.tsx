@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { 
   OFFICE_DETAILS, 
-  OFFICIAL_WA_LINK, 
+  OFFICIAL_WA_PHONE,
   MANASIK_GUIDELINES
 } from '../data/packagesData';
 
@@ -185,7 +185,7 @@ export const ManasikAndOfficesSection: React.FC<ManasikAndOfficesSectionProps> =
             *Untuk jamaah dari luar kota Priangan Timur, tersedia opsi bimbingan manasik daring via zoom meet / materi video panduan.
           </p>
           <a
-            href={`${OFFICIAL_WA_LINK}?text=${encodeURIComponent('Halo Admin ALGHANIM, saya ingin tanya informasi bimbingan manasik ibadah umroh/haji.')}`}
+            href={`https://wa.me/${OFFICIAL_WA_PHONE}?text=${encodeURIComponent('Halo Admin ALGHANIM, saya ingin tanya informasi bimbingan manasik ibadah umroh/haji.')}`}
             target="_blank"
             rel="noreferrer"
             className="px-5 py-2.5 rounded-xl bg-[#A67C52] hover:bg-[#8E653E] text-white text-xs font-bold uppercase tracking-wider transition-all shadow-sm whitespace-nowrap cursor-pointer"

@@ -7,8 +7,10 @@ import {
   Car, 
   Send,
   Check,
-  CheckCircle2
+  CheckCircle2,
+  AlertCircle
 } from 'lucide-react';
+import { addInquiryToFirestore } from '../lib/firestoreService';
 
 interface CustomQuoteModalProps {
   isOpen: boolean;
@@ -33,6 +35,9 @@ export const CustomQuoteModal = ({ isOpen, onClose, onSubmitQuote }: CustomQuote
   const [email, setEmail] = useState('');
   const [specialNotes, setSpecialNotes] = useState('');
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [validationError, setValidationError] = useState('');
+  const [submitError, setSubmitError] = useState('');
 
   const handleResetAndClose = () => {
     setName('');
@@ -48,6 +53,9 @@ export const CustomQuoteModal = ({ isOpen, onClose, onSubmitQuote }: CustomQuote
     setIncludeBulletTrain(true);
     setIncludeTaifTour(true);
     setIsSubmitted(false);
+    setIsSubmitting(false);
+    setValidationError('');
+    setSubmitError('');
     onClose();
   };
 
@@ -63,9 +71,19 @@ export const CustomQuoteModal = ({ isOpen, onClose, onSubmitQuote }: CustomQuote
   const estimatedTotalPerPerson = baseCostPerPerson + (durationDays * 1_200_000) + hotelMultiplier + flightCost + addOnsPerPerson + (carPerGroup / Math.max(1, pilgrims));
   const estimatedGrandTotal = estimatedTotalPerPerson * pilgrims;
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!name || !whatsapp) return;
+    const trimmedName = name.trim();
+    const trimmedWa = whatsapp.trim();
+    const digitCount = trimmedWa.replace(/\D/g, '').length;
+    if (trimmedName.length < 2 || digitCount < 9) {
+      setValidationError('Nama minimal 2 karakter dan nomor WhatsApp harus memiliki minimal 9 digit.');
+      return;
+    }
+
+    setValidationError('');
+    setSubmitError('');
+    setIsSubmitting(true);
 
     const quoteSummary = {
       pilgrims,
@@ -79,17 +97,35 @@ export const CustomQuoteModal = ({ isOpen, onClose, onSubmitQuote }: CustomQuote
       mutawwifLang,
       estimatedPerPerson: estimatedTotalPerPerson,
       estimatedTotal: estimatedGrandTotal,
-      name,
-      whatsapp,
-      email,
-      specialNotes
+      name: trimmedName,
+      whatsapp: trimmedWa,
+      email: email.trim(),
+      specialNotes: specialNotes.trim()
     };
 
-    if (onSubmitQuote) {
-      onSubmitQuote(quoteSummary);
+    const inquiryMessage = `Jumlah Jamaah: ${pilgrims} Pax\nDurasi: ${durationDays} Hari\nHotel: ${hotelTier}\nPenerbangan: ${flightTier}\nTransportasi: ${carType}\nMuthawwif: ${mutawwifLang}\nLounge: ${includeLounge ? 'Ya' : 'Tidak'}\nKereta Cepat: ${includeBulletTrain ? 'Ya' : 'Tidak'}\nWisata Thaif: ${includeTaifTour ? 'Ya' : 'Tidak'}\nEstimasi Total: Rp ${(estimatedGrandTotal / 1_000_000).toFixed(1)} Juta\nCatatan: ${specialNotes.trim() || '-'}`;
+    const whatsappMessage = `Halo Admin VIP Al-Ghanim, saya merancang paket Umroh Custom (Private/Bespoke):\nNama: ${trimmedName}\nNo. WhatsApp: ${trimmedWa}\nEmail: ${email.trim() || '-'}\n${inquiryMessage}`;
+    const whatsappUrl = `https://wa.me/628131670218?text=${encodeURIComponent(whatsappMessage)}`;
+
+    try {
+      await addInquiryToFirestore({
+        name: trimmedName,
+        phone: trimmedWa,
+        email: email.trim(),
+        type: 'Umroh Custom VIP Bespoke',
+        packageInterest: `Umroh Custom (${pilgrims} Pax, ${durationDays} Hari)`,
+        message: inquiryMessage,
+        status: 'Baru'
+      });
+    } catch (error) {
+      console.error('Error saving custom Umroh quote:', error);
+      setSubmitError('Permintaan belum berhasil disimpan. Silakan coba kembali atau kirim permintaan melalui WhatsApp.');
+      setIsSubmitting(false);
+      return;
     }
-    const msg = `Halo Admin VIP Al-Ghanim, saya merancang paket Umroh Custom (Private/Bespoke):%0ANama: ${encodeURIComponent(name)}%0ANo. WhatsApp: ${encodeURIComponent(whatsapp)}%0AJumlah Jamaah: ${pilgrims} Orang%0ADurasi: ${durationDays} Hari%0AHotel: ${hotelTier}%0APenerbangan: ${flightTier}%0ATransportasi: ${carType}%0AEstimasi Total: Rp ${(estimatedGrandTotal / 1_000_000).toFixed(1)} Juta%0ACatatan: ${encodeURIComponent(specialNotes || '-')}`;
-    window.open(`https://wa.me/628131670218?text=${msg}`, '_blank');
+    setIsSubmitting(false);
+    onSubmitQuote?.(quoteSummary);
+    window.open(whatsappUrl, '_blank');
     setIsSubmitted(true);
   };
 
@@ -145,7 +181,29 @@ export const CustomQuoteModal = ({ isOpen, onClose, onSubmitQuote }: CustomQuote
             </button>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="overflow-y-auto flex-1 p-6 space-y-6 bg-white">
+          <form noValidate onSubmit={handleSubmit} className="overflow-y-auto flex-1 p-6 space-y-6 bg-white">
+            {validationError && (
+              <div role="alert" className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                <span>{validationError}</span>
+              </div>
+            )}
+            {submitError && (
+              <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-red-800 space-y-3">
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                  <span>{submitError}</span>
+                </div>
+                <a
+                  href={`https://wa.me/628131670218?text=${encodeURIComponent(`Halo Admin VIP Al-Ghanim, saya merancang paket Umroh Custom. Nama: ${name.trim()}\nNo. WhatsApp: ${whatsapp.trim()}\nCatatan: ${specialNotes.trim() || '-'}`)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 rounded-lg bg-[#25D366] px-4 py-2 font-bold text-white"
+                >
+                  Kirim via WhatsApp
+                </a>
+              </div>
+            )}
             {/* Step 1: Pilgrims & Duration */}
             <div className="p-5 rounded-xl bg-[#F5F5F5] border border-gray-200 space-y-4">
               <h3 className="font-serif-luxury text-lg font-bold text-[#1A1A1A] flex items-center gap-2">
@@ -200,16 +258,16 @@ export const CustomQuoteModal = ({ isOpen, onClose, onSubmitQuote }: CustomQuote
             <div className="p-5 rounded-xl bg-[#F5F5F5] border border-gray-200 space-y-4">
               <h3 className="font-serif-luxury text-lg font-bold text-[#1A1A1A] flex items-center gap-2">
                 <Building2 className="w-5 h-5 text-[#A67C52]" />
-                2. Pilihan Hotel Bintang 3/4 &amp; Penerbangan
+                2. Pilihan Hotel Bintang 5 &amp; Penerbangan
               </h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="text-xs text-[#666666] block mb-1.5 font-medium">Hotel Makkah (Bintang 3/4)</label>
+                  <label className="text-xs text-[#666666] block mb-1.5 font-medium">Hotel Makkah (Front Row Ka'bah)</label>
                   <div className="space-y-2">
                     {[
-                      { id: 'raffles', name: 'Maysan Al - Maqom (Bintang 4)', tag: 'Dekat Masjid' },
-                      { id: 'fairmont', name: 'Hotel Bintang 3/4 sesuai program', tag: 'Pilihan Program' },
-                      { id: 'dar_altawhid', name: 'Hotel setaraf bintang 3/4', tag: 'Sesuai Ketersediaan' },
+                      { id: 'raffles', name: 'Raffles Makkah Palace / Dar Al Ghufran (Kaaba View Suite)', tag: 'Ultra Luxury' },
+                      { id: 'fairmont', name: 'Fairmont Makkah Clock Royal Tower (Signature Room)', tag: 'Favorite' },
+                      { id: 'dar_altawhid', name: 'Dar Al Tawhid InterContinental Makkah (Plaza Level)', tag: 'Exclusive' },
                     ].map((h) => (
                       <button
                         type="button"
@@ -223,7 +281,7 @@ export const CustomQuoteModal = ({ isOpen, onClose, onSubmitQuote }: CustomQuote
                       >
                         <div>
                           <p className="font-semibold text-[#1A1A1A]">{h.name}</p>
-                          <span className="text-[10px] text-[#666666]">Hotel bintang 3/4 • dekat masjid sesuai program</span>
+                          <span className="text-[10px] text-[#666666]">Bintang 5 Diamond • Akses Pelataran &lt;1 Menit</span>
                         </div>
                         <span className="text-[10px] px-2 py-0.5 rounded bg-[#F5F5F5] text-[#A67C52] font-semibold">{h.tag}</span>
                       </button>
@@ -387,17 +445,18 @@ export const CustomQuoteModal = ({ isOpen, onClose, onSubmitQuote }: CustomQuote
               <div className="pt-2 flex justify-end gap-3">
                 <button
                   type="button"
-                  onClick={onClose}
+                  onClick={handleResetAndClose}
                   className="px-5 py-2.5 rounded-full text-xs uppercase tracking-wider text-[#555555] hover:text-[#1A1A1A] border border-gray-300 cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="bg-[#A67C52] hover:bg-[#8E653E] text-white px-8 py-3 rounded-full text-xs uppercase tracking-widest font-bold flex items-center gap-2 cursor-pointer shadow-md transition-all"
+                  disabled={isSubmitting}
+                  className="bg-[#A67C52] hover:bg-[#8E653E] text-white px-8 py-3 rounded-full text-xs uppercase tracking-widest font-bold flex items-center gap-2 cursor-pointer shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Send className="w-4 h-4" />
-                  Kirim Permintaan Proposal VIP
+                  {isSubmitting ? 'Menyimpan Permintaan...' : 'Kirim Permintaan Proposal VIP'}
                 </button>
               </div>
             </div>

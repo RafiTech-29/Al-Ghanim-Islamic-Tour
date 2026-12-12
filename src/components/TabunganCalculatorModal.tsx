@@ -5,8 +5,10 @@ import {
   CheckCircle2, 
   ShieldCheck, 
   Calendar,
-  CreditCard
+  CreditCard,
+  AlertCircle
 } from 'lucide-react';
+import { addInquiryToFirestore } from '../lib/firestoreService';
 
 interface TabunganCalculatorModalProps {
   isOpen: boolean;
@@ -22,6 +24,9 @@ export const TabunganCalculatorModal = ({ isOpen, onClose, onRegistered }: Tabun
   const [phone, setPhone] = useState('');
   const [bankPreference, setBankPreference] = useState('Bank Syariah Indonesia (BSI)');
   const [isSuccess, setIsSuccess] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [validationError, setValidationError] = useState('');
+  const [submitError, setSubmitError] = useState('');
 
   const handleResetAndClose = () => {
     setName('');
@@ -31,6 +36,9 @@ export const TabunganCalculatorModal = ({ isOpen, onClose, onRegistered }: Tabun
     setPackageGoal('reguler4');
     setBankPreference('Bank Syariah Indonesia (BSI)');
     setIsSuccess(false);
+    setIsSubmitting(false);
+    setValidationError('');
+    setSubmitError('');
     onClose();
   };
 
@@ -38,7 +46,7 @@ export const TabunganCalculatorModal = ({ isOpen, onClose, onRegistered }: Tabun
 
   const packagePrices = {
     reguler4: { name: 'Umroh Reguler Bintang 4', price: 28_500_000 },
-    reguler5: { name: 'Umroh Eksekutif Bintang 3/4', price: 33_000_000 },
+    reguler5: { name: 'Umroh Eksekutif Bintang 5', price: 33_000_000 },
     vip: { name: 'Umroh VIP Custom Bespoke', price: 46_000_000 },
   };
 
@@ -46,23 +54,51 @@ export const TabunganCalculatorModal = ({ isOpen, onClose, onRegistered }: Tabun
   const remainingAmount = Math.max(0, selectedTargetPrice - initialDeposit);
   const monthlyDeposit = Math.ceil(remainingAmount / targetMonths);
 
-  const handleRegister = (e: FormEvent) => {
+  const handleRegister = async (e: FormEvent) => {
     e.preventDefault();
-    if (!name || !phone) return;
-
-    if (onRegistered) {
-      onRegistered({
-        name,
-        phone,
-        bankPreference,
-        packageGoal: packagePrices[packageGoal].name,
-        initialDeposit,
-        targetMonths,
-        monthlyDeposit
-      });
+    const trimmedName = name.trim();
+    const trimmedPhone = phone.trim();
+    const digitCount = trimmedPhone.replace(/\D/g, '').length;
+    if (trimmedName.length < 2 || digitCount < 9) {
+      setValidationError('Nama minimal 2 karakter dan nomor WhatsApp harus memiliki minimal 9 digit.');
+      return;
     }
-    const msg = `Halo Admin Tabungan Syariah ALGHANIM, saya ingin membuka Program Tabungan Umroh:%0ANama: ${encodeURIComponent(name)}%0ANo. WhatsApp: ${encodeURIComponent(phone)}%0APilihan Paket: ${packagePrices[packageGoal].name}%0ASetoran Awal: Rp ${(initialDeposit).toLocaleString('id-ID')}%0ATarget Durasi: ${targetMonths} Bulan%0AEstimasi Setoran/Bulan: Rp ${(monthlyDeposit).toLocaleString('id-ID')}%0AMitra Bank: ${encodeURIComponent(bankPreference)}`;
-    window.open(`https://wa.me/628131670218?text=${msg}`, '_blank');
+
+    setValidationError('');
+    setSubmitError('');
+    setIsSubmitting(true);
+
+    const registrationMessage = `Setoran Awal: Rp ${initialDeposit.toLocaleString('id-ID')}\nTarget Durasi: ${targetMonths} Bulan\nEstimasi Setoran/Bulan: Rp ${monthlyDeposit.toLocaleString('id-ID')}\nMitra Bank: ${bankPreference}`;
+    const whatsappMessage = `Halo Admin Tabungan Syariah ALGHANIM, saya ingin membuka Program Tabungan Umroh:\nNama: ${trimmedName}\nNo. WhatsApp: ${trimmedPhone}\nPilihan Paket: ${packagePrices[packageGoal].name}\n${registrationMessage}`;
+    const whatsappUrl = `https://wa.me/628131670218?text=${encodeURIComponent(whatsappMessage)}`;
+
+    try {
+      await addInquiryToFirestore({
+        name: trimmedName,
+        phone: trimmedPhone,
+        email: '',
+        type: 'Tabungan Umroh Syariah',
+        packageInterest: `${packagePrices[packageGoal].name} (${bankPreference})`,
+        message: registrationMessage,
+        status: 'Baru'
+      });
+    } catch (error) {
+      console.error('Error saving Umroh savings registration:', error);
+      setSubmitError('Pendaftaran tabungan belum berhasil disimpan. Silakan coba kembali atau lanjutkan melalui WhatsApp.');
+      setIsSubmitting(false);
+      return;
+    }
+    setIsSubmitting(false);
+    onRegistered?.({
+      name: trimmedName,
+      phone: trimmedPhone,
+      bankPreference,
+      packageGoal: packagePrices[packageGoal].name,
+      initialDeposit,
+      targetMonths,
+      monthlyDeposit
+    });
+    window.open(whatsappUrl, '_blank');
     setIsSuccess(true);
   };
 
@@ -137,7 +173,29 @@ export const TabunganCalculatorModal = ({ isOpen, onClose, onRegistered }: Tabun
             </button>
           </div>
         ) : (
-          <form onSubmit={handleRegister} className="overflow-y-auto flex-1 p-6 space-y-6 bg-white">
+          <form noValidate onSubmit={handleRegister} className="overflow-y-auto flex-1 p-6 space-y-6 bg-white">
+            {validationError && (
+              <div role="alert" className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                <span>{validationError}</span>
+              </div>
+            )}
+            {submitError && (
+              <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-red-800 space-y-3">
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                  <span>{submitError}</span>
+                </div>
+                <a
+                  href={`https://wa.me/628131670218?text=${encodeURIComponent(`Halo Admin Tabungan Syariah ALGHANIM, saya ingin membuka Program Tabungan Umroh. Nama: ${name.trim()}\nNo. WhatsApp: ${phone.trim()}\nPilihan Paket: ${packagePrices[packageGoal].name}`)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 rounded-lg bg-[#25D366] px-4 py-2 font-bold text-white"
+                >
+                  Kirim via WhatsApp
+                </a>
+              </div>
+            )}
             {/* Step 1: Target Package */}
             <div className="space-y-2">
               <label className="text-xs font-semibold text-[#1A1A1A] uppercase tracking-wider block">
@@ -146,7 +204,7 @@ export const TabunganCalculatorModal = ({ isOpen, onClose, onRegistered }: Tabun
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 {[
                   { id: 'reguler4', title: 'Reguler Bintang 4', price: 'Rp 28.5 Jt', desc: '9 Hari Direct Garuda/Saudia' },
-                  { id: 'reguler5', title: 'Eksekutif Bintang 3/4', price: 'Rp 33.0 Jt', desc: '12 Hari, hotel sesuai program' },
+                  { id: 'reguler5', title: 'Eksekutif Bintang 5', price: 'Rp 33.0 Jt', desc: '12 Hari Clock Tower Suites' },
                   { id: 'vip', title: 'VIP Bespoke Suite', price: 'Rp 46.0 Jt', desc: 'Private Ground & Front Row' },
                 ].map((item) => (
                   <button
@@ -297,17 +355,18 @@ export const TabunganCalculatorModal = ({ isOpen, onClose, onRegistered }: Tabun
             <div className="pt-2 flex items-center justify-between gap-3 border-t border-gray-200">
               <button
                 type="button"
-                onClick={onClose}
+                onClick={handleResetAndClose}
                 className="px-5 py-2.5 rounded-full text-xs uppercase tracking-wider text-[#555555] hover:text-[#1A1A1A] border border-gray-300 cursor-pointer"
               >
                 Batal
               </button>
               <button
                 type="submit"
-                className="bg-[#A67C52] hover:bg-[#8E653E] text-white px-8 py-3 rounded-full text-xs uppercase tracking-widest font-bold flex items-center gap-2 cursor-pointer shadow-md transition-all"
+                disabled={isSubmitting}
+                className="bg-[#A67C52] hover:bg-[#8E653E] text-white px-8 py-3 rounded-full text-xs uppercase tracking-widest font-bold flex items-center gap-2 cursor-pointer shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <CreditCard className="w-4 h-4" />
-                Buka Tabungan Umroh
+                {isSubmitting ? 'Menyimpan Pendaftaran...' : 'Buka Tabungan Umroh'}
               </button>
             </div>
           </form>

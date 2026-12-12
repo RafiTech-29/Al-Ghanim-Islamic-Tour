@@ -17,7 +17,9 @@ import {
   LayoutGrid,
   ExternalLink,
   FileText,
-  Landmark
+  Landmark,
+  Search,
+  X
 } from 'lucide-react';
 import { 
   DETAILED_SCHEDULES, 
@@ -27,8 +29,32 @@ import {
 import { PackageScheduleItem, ServiceCategory } from '../types';
 import { subscribeToPackages } from '../lib/firestoreService';
 
+const departureMonthKeywords: Record<string, string[]> = {
+  'sep-2026': ['september 2026'],
+  'oct-2026': ['oktober 2026'],
+  'nov-2026': ['november 2026'],
+  'dec-2026': ['desember 2026'],
+  'ramadhan-2027': ['ramadhan 2027', 'ramadan 2027']
+};
+
+const departureMonthLabels: Record<string, string> = {
+  'sep-2026': 'September 2026',
+  'oct-2026': 'Oktober 2026',
+  'nov-2026': 'November 2026',
+  'dec-2026': 'Desember 2026',
+  'ramadhan-2027': 'Ramadhan 2027'
+};
+
+function matchesDepartureMonth(departureDate: string, monthKey: string): boolean {
+  if (monthKey === 'all') return true;
+  const keywords = departureMonthKeywords[monthKey];
+  return Boolean(keywords?.some((keyword) => departureDate.toLowerCase().includes(keyword)));
+}
+
 interface ProductCatalogSectionProps {
   selectedCategory: string;
+  selectedMonth?: string;
+  onClearMonth?: () => void;
   onSelectCategory: (cat: string) => void;
   onOpenDetailModal: (pkg: PackageScheduleItem) => void;
   onOpenCustomQuote: () => void;
@@ -48,6 +74,8 @@ interface ProductCatalogSectionProps {
 
 export const ProductCatalogSection = ({
   selectedCategory,
+  selectedMonth = 'all',
+  onClearMonth,
   onSelectCategory,
   onOpenDetailModal,
   onOpenCustomQuote,
@@ -61,9 +89,7 @@ export const ProductCatalogSection = ({
 
   useEffect(() => {
     const unsubscribe = subscribeToPackages((items) => {
-      if (items && items.length > 0) {
-        setPackagesList(items.filter((item) => item.isActive !== false));
-      }
+      setPackagesList(items.filter((item) => item.isActive !== false && item.isArchived !== true));
     });
     return () => unsubscribe();
   }, []);
@@ -85,7 +111,9 @@ export const ProductCatalogSection = ({
     if (selectedCategory === 'all') {
       matchCategory = true;
     } else if (selectedCategory === 'all-umroh') {
-      matchCategory = item.category === 'umroh-reguler' || item.category === 'umroh-custom' || item.category === 'tabungan' || item.category === 'badal-umroh' || item.title.toLowerCase().includes('umroh');
+      matchCategory = item.category === 'umroh-reguler' ||
+        item.category === 'umroh-custom' ||
+        (item.category === 'wisata-halal' && item.title.toLowerCase().includes('umroh'));
     } else if (selectedCategory === 'haji-khusus') {
       matchCategory = item.category === 'haji-khusus' || item.title.toLowerCase().includes('haji');
     } else if (selectedCategory === 'visa' || selectedCategory === 'tiket-pesawat' || selectedCategory === 'land-arrangements') {
@@ -94,10 +122,14 @@ export const ProductCatalogSection = ({
       matchCategory = item.category === selectedCategory;
     }
 
-    const matchSearch = item.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      item.departureDate.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      item.airline.toLowerCase().includes(searchTerm.toLowerCase());
-    return matchCategory && matchSearch;
+    const normalizedSearch = searchTerm.toLowerCase();
+    const matchSearch = item.title.toLowerCase().includes(normalizedSearch) ||
+      item.departureDate.toLowerCase().includes(normalizedSearch) ||
+      item.airline.toLowerCase().includes(normalizedSearch) ||
+      item.hotelMakkah.toLowerCase().includes(normalizedSearch) ||
+      item.hotelMadinah.toLowerCase().includes(normalizedSearch);
+    const matchMonth = matchesDepartureMonth(item.departureDate, selectedMonth);
+    return matchCategory && matchSearch && matchMonth;
   });
 
   const handleCardAction = (item: PackageScheduleItem) => {
@@ -105,10 +137,19 @@ export const ProductCatalogSection = ({
       onOpenTabungan();
     } else if (item.category === 'badal-umroh') {
       onOpenBadalModal();
+    } else if (item.category === 'umroh-custom') {
+      onOpenCustomQuote();
     } else {
       onOpenDetailModal(item);
     }
   };
+
+  const hajiProgramHighlights = filteredItems.flatMap((pkg) => {
+    const highlights = pkg.programHighlights?.length
+      ? pkg.programHighlights
+      : (pkg.features || []).map((feature) => feature.text);
+    return highlights.map((text, index) => ({ id: `${pkg.id}-${index}`, packageTitle: pkg.title, text }));
+  });
 
   return (
     <section id="jadwal-layanan" className="py-4 sm:py-8 md:py-12 px-3 sm:px-8 max-w-7xl mx-auto space-y-6 sm:space-y-8 w-full max-w-full overflow-x-hidden">
@@ -173,10 +214,69 @@ export const ProductCatalogSection = ({
         </div>
       </div>
 
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Cari paket, jadwal, maskapai, atau hotel..."
+            aria-label="Cari paket"
+            className="w-full rounded-xl border border-gray-200 bg-white py-2.5 pl-10 pr-10 text-sm outline-none focus:border-[#A67C52]"
+          />
+          {searchTerm && (
+            <button
+              type="button"
+              onClick={() => setSearchTerm('')}
+              aria-label="Hapus pencarian"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-900 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+        {selectedMonth !== 'all' && (
+          <span className="inline-flex items-center gap-2 self-start sm:self-auto rounded-full border border-[#A67C52]/30 bg-[#FAF8F5] px-3 py-2 text-xs font-semibold text-[#704828]">
+            {departureMonthLabels[selectedMonth] || selectedMonth}
+            <button
+              type="button"
+              onClick={onClearMonth}
+              aria-label="Hapus filter bulan"
+              className="rounded-full hover:bg-[#A67C52]/10 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={onOpenCustomQuote}
+          className="rounded-xl bg-[#1A1A1A] px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-white hover:bg-[#3A332D] transition-colors cursor-pointer whitespace-nowrap"
+        >
+          Kalkulator Umroh Custom VIP
+        </button>
+      </div>
+
       {/* =========================================================================
           DEDICATED VENTOUR-STYLE VIEW FOR HAJI KHUSUS (GAMBAR 3 & LINK VENTOUR)
       ========================================================================== */}
-      {selectedCategory === 'haji-khusus' ? (
+      {filteredItems.length === 0 ? (
+        <div className="rounded-2xl border border-gray-200 bg-white px-6 py-12 text-center space-y-4">
+          <p className="font-semibold text-gray-700">Tidak ada paket yang sesuai dengan filter Anda.</p>
+          <button
+            type="button"
+            onClick={() => {
+              setSearchTerm('');
+              onSelectCategory('all');
+              onClearMonth?.();
+            }}
+            className="rounded-xl bg-[#A67C52] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#8E653E] transition-colors cursor-pointer"
+          >
+            Tampilkan Semua Paket
+          </button>
+        </div>
+      ) : selectedCategory === 'haji-khusus' ? (
         <div className="space-y-10">
           {/* Haji Hero Banner ala Ventour */}
           <div className="relative rounded-3xl overflow-hidden bg-gradient-to-br from-[#1C160E] via-[#2B1F16] to-[#15100B] text-white p-6 sm:p-10 border border-[#C5A059]/30 shadow-xl">
@@ -191,7 +291,7 @@ export const ProductCatalogSection = ({
               </h3>
 
               <p className="text-gray-300 text-sm sm:text-base leading-relaxed">
-                Wujudkan panggilan suci ke Baitullah dengan kepastian keberangkatan resmi, fasilitas Maktab VVIP ber-AC di Arafah &amp; Mina, akomodasi hotel bintang 3/4 dekat masjid, serta bimbingan ibadah intensif sesuai Sunnah.
+                Wujudkan panggilan suci ke Baitullah melalui program haji resmi. Rincian jadwal, akomodasi, dan fasilitas mengikuti pilihan paket yang tersedia.
               </p>
 
               {/* Trust Badges ala Ventour Haji */}
@@ -205,12 +305,12 @@ export const ProductCatalogSection = ({
                   <span className="text-[11px] text-gray-300">Resmi E-Hajj Saudi</span>
                 </div>
                 <div className="bg-white/10 backdrop-blur-md rounded-xl p-3 border border-white/10 text-center">
-                  <span className="text-xs font-bold text-[#E0B880] block">Pasti Maktab</span>
-                  <span className="text-[11px] text-gray-300">VVIP AC Mina-Arafah</span>
+                  <span className="text-xs font-bold text-[#E0B880] block">Fasilitas Maktab</span>
+                  <span className="text-[11px] text-gray-300">Lihat rincian pada paket</span>
                 </div>
                 <div className="bg-white/10 backdrop-blur-md rounded-xl p-3 border border-white/10 text-center">
-                  <span className="text-xs font-bold text-[#E0B880] block">Pasti Hotel</span>
-                  <span className="text-[11px] text-gray-300">Hotel Bintang 3/4</span>
+                  <span className="text-xs font-bold text-[#E0B880] block">Akomodasi</span>
+                  <span className="text-[11px] text-gray-300">Sesuai rincian paket</span>
                 </div>
               </div>
             </div>
@@ -224,10 +324,10 @@ export const ProductCatalogSection = ({
             <div className="flex items-center justify-between">
               <div>
                 <h4 className="font-serif-luxury text-xl sm:text-2xl font-bold text-[#1A1A1A]">
-                  Pilihan Program Haji 1447 H / 2026 M
+                  Pilihan Program Haji
                 </h4>
                 <p className="text-xs sm:text-sm text-gray-600">
-                  Pilih program haji sesuai waktu tunggu dan preferensi kenyamanan keluarga Anda.
+                  Pilih program haji sesuai jadwal, fasilitas, dan preferensi keluarga Anda.
                 </p>
               </div>
               <button
@@ -264,7 +364,7 @@ export const ProductCatalogSection = ({
                       </span>
                       <span className="px-3 py-1 rounded-lg bg-[#A67C52] text-white text-xs font-bold uppercase tracking-wider shadow-sm flex items-center gap-1">
                         <Star className="w-3.5 h-3.5 fill-white text-white" />
-                        VVIP Kuota Resmi
+                        {pkg.badge?.text || 'Program Haji'}
                       </span>
                     </div>
 
@@ -302,18 +402,26 @@ export const ProductCatalogSection = ({
                         </div>
                         <div className="flex items-center gap-2">
                           <Building2 className="w-3.5 h-3.5 text-[#A67C52] flex-shrink-0" />
-                          <span><strong>Makkah:</strong> {pkg.hotelMakkah} (Hotel Bintang 3/4)</span>
+                          <span><strong>Makkah:</strong> {pkg.hotelMakkah}</span>
                         </div>
                         {pkg.hotelMadinah && (
                           <div className="flex items-center gap-2">
                             <Building2 className="w-3.5 h-3.5 text-[#A67C52] flex-shrink-0" />
-                            <span><strong>Madinah:</strong> {pkg.hotelMadinah} (Hotel Bintang 3/4)</span>
+                            <span><strong>Madinah:</strong> {pkg.hotelMadinah}</span>
                           </div>
                         )}
-                        <div className="flex items-center gap-2">
-                          <ShieldCheck className="w-3.5 h-3.5 text-[#A67C52] flex-shrink-0" />
-                          <span><strong>Maktab Mina &amp; Arafah:</strong> Tenda AC VVIP Maktab 111-112</span>
-                        </div>
+                        {pkg.hotelDistanceMakkah && (
+                          <div className="flex items-center gap-2">
+                            <ShieldCheck className="w-3.5 h-3.5 text-[#A67C52] flex-shrink-0" />
+                            <span><strong>Fasilitas:</strong> {pkg.hotelDistanceMakkah}</span>
+                          </div>
+                        )}
+                        {(pkg.programHighlights || []).slice(0, 3).map((highlight) => (
+                          <div key={highlight} className="flex items-center gap-2">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-[#A67C52] flex-shrink-0" />
+                            <span>{highlight}</span>
+                          </div>
+                        ))}
                       </div>
                     </div>
 
@@ -333,70 +441,30 @@ export const ProductCatalogSection = ({
             </div>
           </div>
 
-          {/* 5 Kepastian Haji Khusus AL-GHANIM ala Ventour */}
+          {/* Fasilitas package Haji sourced from the same CMS records. */}
           <div className="bg-white rounded-3xl p-6 sm:p-8 border border-gray-200 shadow-sm space-y-6">
             <div className="text-center max-w-2xl mx-auto space-y-2">
               <span className="text-xs uppercase tracking-widest font-bold text-[#A67C52]">
-                STANDAR LAYANAN VVIP
+                RINCIAN PROGRAM
               </span>
               <h4 className="font-serif-luxury text-2xl font-bold text-[#1A1A1A]">
-                5 Jaminan Kepastian Ibadah Haji AL-GHANIM
+                Fasilitas Setiap Paket Haji
               </h4>
               <p className="text-xs sm:text-sm text-gray-600">
-                Komitmen kami memberikan kenyamanan lahiriah dan kekhusyukan batiniah bagi para Tamu Allah.
+                Informasi ini mengikuti keunggulan yang dikelola administrator untuk setiap paket.
               </p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="p-4 rounded-2xl bg-[#FAF8F5] border border-gray-100 space-y-2">
-                <div className="w-8 h-8 rounded-lg bg-[#A67C52] text-white flex items-center justify-center font-bold text-sm">
-                  1
+              {hajiProgramHighlights.map((item, index) => (
+                <div key={item.id} className="p-4 rounded-2xl bg-[#FAF8F5] border border-gray-100 space-y-2">
+                  <div className="w-8 h-8 rounded-lg bg-[#A67C52] text-white flex items-center justify-center font-bold text-sm">
+                    {index + 1}
+                  </div>
+                  <h5 className="font-bold text-sm text-[#1A1A1A]">{item.packageTitle}</h5>
+                  <p className="text-xs text-gray-600 leading-relaxed">{item.text}</p>
                 </div>
-                <h5 className="font-bold text-sm text-[#1A1A1A]">Pasti Izin Resmi PIHK</h5>
-                <p className="text-xs text-gray-600 leading-relaxed">
-                  Penyelenggara Ibadah Haji Khusus (PIHK) resmi Kementerian Agama RI No. 1030 Tahun 2019 dengan Akreditasi A.
-                </p>
-              </div>
-
-              <div className="p-4 rounded-2xl bg-[#FAF8F5] border border-gray-100 space-y-2">
-                <div className="w-8 h-8 rounded-lg bg-[#A67C52] text-white flex items-center justify-center font-bold text-sm">
-                  2
-                </div>
-                <h5 className="font-bold text-sm text-[#1A1A1A]">Pasti Visa Terdaftar E-Hajj</h5>
-                <p className="text-xs text-gray-600 leading-relaxed">
-                  Visa Haji Mujamalah / Furoda &amp; Haji Khusus resmi terdaftar di sistem E-Hajj Kementerian Haji dan Umrah Arab Saudi.
-                </p>
-              </div>
-
-              <div className="p-4 rounded-2xl bg-[#FAF8F5] border border-gray-100 space-y-2">
-                <div className="w-8 h-8 rounded-lg bg-[#A67C52] text-white flex items-center justify-center font-bold text-sm">
-                  3
-                </div>
-                <h5 className="font-bold text-sm text-[#1A1A1A]">Pasti Maktab VVIP AC</h5>
-                <p className="text-xs text-gray-600 leading-relaxed">
-                  Tenda Maktab VVIP berpendingin udara (AC) di Mina &amp; Arafah dengan fasilitas kasur dan sofa bed empuk.
-                </p>
-              </div>
-
-              <div className="p-4 rounded-2xl bg-[#FAF8F5] border border-gray-100 space-y-2">
-                <div className="w-8 h-8 rounded-lg bg-[#A67C52] text-white flex items-center justify-center font-bold text-sm">
-                  4
-                </div>
-                <h5 className="font-bold text-sm text-[#1A1A1A]">Hotel Bintang 3/4</h5>
-                <p className="text-xs text-gray-600 leading-relaxed">
-                  Akomodasi hotel bintang 3/4 yang dekat dengan Masjidil Haram Makkah &amp; Masjid Nabawi Madinah.
-                </p>
-              </div>
-
-              <div className="p-4 rounded-2xl bg-[#FAF8F5] border border-gray-100 space-y-2 md:col-span-2">
-                <div className="w-8 h-8 rounded-lg bg-[#A67C52] text-white flex items-center justify-center font-bold text-sm">
-                  5
-                </div>
-                <h5 className="font-bold text-sm text-[#1A1A1A]">Pasti Pembimbing Sunnah &amp; Tim Medis 24 Jam</h5>
-                <p className="text-xs text-gray-600 leading-relaxed">
-                  Bimbingan manasik intensif oleh Asatidz Ahlus Sunnah berkompeten dan didampingi tim dokter medis standby 24 jam demi kesehatan jamaah.
-                </p>
-              </div>
+              ))}
             </div>
           </div>
         </div>
@@ -453,13 +521,13 @@ export const ProductCatalogSection = ({
                               <span className="font-medium text-gray-900 block">
                                 {pkg.departureDate}
                               </span>
-                              {pkg.availableSeats > 0 ? (
+                              {!pkg.isFullBooked && pkg.availableSeats > 0 ? (
                                 <span className="inline-block px-2 py-0.5 rounded-md bg-red-100 text-red-700 text-[10px] font-extrabold">
                                   {pkg.availableSeats} Tersisa
                                 </span>
                               ) : (
                                 <span className="inline-block px-2 py-0.5 rounded-md bg-gray-100 text-gray-500 text-[10px] font-bold">
-                                  Penuh
+                                  Penuh (Full Booked)
                                 </span>
                               )}
                             </div>
@@ -658,7 +726,7 @@ export const ProductCatalogSection = ({
                           className="w-full py-2.5 px-4 rounded-xl text-xs font-bold uppercase tracking-wider text-[#A67C52] bg-[#FAF8F5] hover:bg-[#F3ECE4] border border-[#A67C52]/30 hover:border-[#A67C52] transition-all text-center flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
                         >
                           <FileText className="w-3.5 h-3.5" />
-                          <span>Detail</span>
+                          <span>{pkg.category === 'umroh-custom' ? 'Rancang Umroh Custom' : 'Detail'}</span>
                         </button>
                       </div>
                     </div>

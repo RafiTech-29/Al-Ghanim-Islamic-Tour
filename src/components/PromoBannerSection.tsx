@@ -9,14 +9,14 @@ import {
 } from 'lucide-react';
 import { PromoBannerItem } from '../types';
 import { subscribeToPromoBanners } from '../lib/firestoreService';
-import { OFFICIAL_WA_LINK } from '../data/packagesData';
+import { INITIAL_PROMO_BANNERS, OFFICIAL_WA_LINK } from '../data/packagesData';
 
 interface PromoBannerSectionProps {
   onOpenConsultation?: (topic: string) => void;
 }
 
-export const PromoBannerSection: React.FC<PromoBannerSectionProps> = () => {
-  const [banners, setBanners] = useState<PromoBannerItem[]>([]);
+export const PromoBannerSection: React.FC<PromoBannerSectionProps> = ({ onOpenConsultation }) => {
+  const [banners, setBanners] = useState<PromoBannerItem[]>(INITIAL_PROMO_BANNERS);
   const [lightboxImage, setLightboxImage] = useState<{ url: string; title: string; ctaLink?: string } | null>(null);
 
   useEffect(() => {
@@ -84,6 +84,13 @@ export const PromoBannerSection: React.FC<PromoBannerSectionProps> = () => {
                 <MessageCircle className="w-4 h-4 text-white" />
                 <span>Daftar Promo via WhatsApp</span>
               </a>
+              <button
+                type="button"
+                onClick={() => onOpenConsultation?.(lightboxImage.title)}
+                className="flex-1 sm:flex-initial px-4 py-2.5 rounded-xl border border-[#C5A059] text-[#DFC386] hover:bg-stone-800 text-xs font-bold transition-colors cursor-pointer"
+              >
+                Form Konsultasi
+              </button>
               <button
                 type="button"
                 onClick={() => setLightboxImage(null)}
@@ -165,6 +172,14 @@ export const PromoBannerSection: React.FC<PromoBannerSectionProps> = () => {
                   <span>{banner.ctaText || 'Daftar Promo Umroh Hemat'}</span>
                   <ArrowRight className="w-4 h-4 text-white" />
                 </a>
+                <button
+                  type="button"
+                  onClick={() => onOpenConsultation?.(banner.title)}
+                  className="w-full border border-[#A67C52] text-[#8E653E] hover:bg-[#FAF8F5] font-sans-luxury py-3 px-4 rounded-xl text-xs font-bold uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span>Konsultasi Cepat Program Ini</span>
+                </button>
               </div>
             </div>
           ))}

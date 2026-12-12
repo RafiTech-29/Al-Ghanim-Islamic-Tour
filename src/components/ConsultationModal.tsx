@@ -24,6 +24,7 @@ export const ConsultationModal = ({ isOpen, onClose, defaultPackage, initialTopi
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [refCode, setRefCode] = useState('');
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const handleResetAndClose = () => {
     setName('');
@@ -32,6 +33,7 @@ export const ConsultationModal = ({ isOpen, onClose, defaultPackage, initialTopi
     setIsSubmitted(false);
     setIsSubmitting(false);
     setRefCode('');
+    setSubmitError(null);
     onClose();
   };
 
@@ -54,6 +56,7 @@ Mohon informasi dan panduannya. Terima kasih.`;
     if (!name.trim() || !phone.trim()) return;
 
     setIsSubmitting(true);
+    setSubmitError(null);
     const code = `REF/AG-${Date.now().toString().slice(-6)}/${new Date().getFullYear()}`;
     setRefCode(code);
 
@@ -66,11 +69,12 @@ Mohon informasi dan panduannya. Terima kasih.`;
         message: `[${code}]\nPesan: ${notes.trim() ? notes.trim() : 'Permohonan konsultasi cepat via website.'}`,
         status: 'Baru'
       });
+      setIsSubmitted(true);
     } catch (err) {
-      console.warn('Could not save to firestore:', err);
+      console.error('Could not save consultation to Firestore:', err);
+      setSubmitError('Permohonan konsultasi belum berhasil disimpan. Silakan coba kembali atau hubungi kami melalui WhatsApp.');
     } finally {
       setIsSubmitting(false);
-      setIsSubmitted(true);
     }
   };
 
@@ -144,6 +148,19 @@ Mohon informasi dan panduannya. Terima kasih.`;
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="p-6 space-y-4 bg-white">
+            {submitError && (
+              <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-800 space-y-3">
+                <p>{submitError}</p>
+                <button
+                  type="button"
+                  onClick={handleSendWA}
+                  className="inline-flex items-center gap-2 rounded-lg bg-[#25D366] px-4 py-2 text-white font-bold"
+                >
+                  <Phone className="w-4 h-4" />
+                  Konsultasi Langsung via WhatsApp
+                </button>
+              </div>
+            )}
             <p className="text-xs text-gray-600 leading-relaxed">
               Cukup masukkan nama dan nomor WhatsApp Anda. Konsultan resmi Al-Ghanim akan segera menghubungi dan memberikan penjelasan lengkap.
             </p>

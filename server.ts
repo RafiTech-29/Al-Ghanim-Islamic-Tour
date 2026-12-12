@@ -58,13 +58,13 @@ INFORMASI RESMI PERUSAHAAN (KNOWLEDGE BASE ALGHANIM):
      * Jam Operasional: Senin – Sabtu: 09.00 – 16.00 WIB (Jumat: 09.00 – 14.00 WIB; Minggu/libur nasional tutup).
      * Konsultan: Ustadz Wildan Firdaus, S.Pd.I. & Tim Mandala 525.
    - KANTOR CABANG KOTA BANDUNG:
-     * Alamat: Jl. Terusan Buahbatu No. 275C, Kujangsari, Bandung Kidul.
+     * Alamat: Jl. Terusan Buahbatu No. 275C Kujangsari, Kec. Bandung Kidul, Kota Bandung, Jawa Barat 40287.
      * Jam Operasional: Senin – Sabtu: 09.00 – 16.00 WIB (Jumat: 09.00 – 14.00 WIB; Minggu tutup).
      * Telepon/WA: 0813-1670-218.
    - HOTLINE WHATSAPP NASIONAL RESMI: 0813-1670-218 (Layanan 24 Jam).
 
 3. PAKET IBADAH & PROGRAM UTAMA:
-   - Umroh Reguler (OT) 9 & 12 Hari: Mulai Rp 28,9 Jt (Direct Saudia / Garuda Indonesia, hotel bintang 3/4 dekat masjid seperti Maysan Al - Maqom / Jawharat Al Rasheed atau setaraf, makan 3x menu Indonesia, gratis air zam-zam 5L, koper fiber 24", muthawwif lulusan Madinah/Al-Azhar).
+   - Umroh Reguler (OT) 9 & 12 Hari: Mulai Rp 28,9 Jt (Direct Saudia / Garuda Indonesia, Hotel Bintang 4/5 dekat 50m ke pelataran Haram/Nabawi seperti Swissotel / Pullman Zamzam / Rove / Dallah Taibah, makan 3x menu Indonesia, gratis air zam-zam 5L, koper fiber 24", muthawwif lulusan Madinah/Al-Azhar).
    - Umroh Jum'atain 12 Hari: Rp 34,5 Jt (Mendapatkan 2x Shalat Jum'at di Masjid Nabawi & Masjidil Haram).
    - Umroh Custom VIP Private (PT): Bespoke / Sesuai Permintaan (Jadwal bebas, mobil VIP GMC Yukon / Toyota Alphard, Suite View Ka'bah, 1 Muthawwif khusus keluarga).
    - Program Badal Umroh Amanah: Rp 2.500.000 / Jiwa (Dilaksanakan oleh asatidz/penuntut ilmu di Makkah & Madinah, 1 pelaksana untuk 1 nama almarhum/sakit berat, dapat sertifikat berbingkai, video dokumentasi niat & thawaf, serta air zam-zam 5L).
@@ -139,7 +139,7 @@ function generateKnowledgeBaseReply(message: string, history: Array<{ sender?: s
   }
 
   if (lower === "bandung" || lower.includes("bandung")) {
-    return `**Kantor Cabang Bandung ALGHANIM:**\n\n🏢 **Alamat:** Jl. Terusan Buahbatu No. 275C, Kujangsari, Bandung Kidul\n🗺️ **Google Maps:** https://maps.google.com/maps?q=Jl.+Terusan+Buahbatu+No.+275C+Kujangsari+Bandung+Kidul&t=&z=16\n📞 **Hotline WhatsApp:** **0813-1670-218**\n⏰ **Jam Operasional:** Senin – Sabtu: 09.00 – 16.00 WIB (Jumat: 09.00 – 14.00 WIB; Minggu tutup)\n\n*Melayani konsultasi, pendaftaran, dan penyerahan berkas bagi jamaah wilayah Bandung Raya & Priangan.*`;
+    return `**Kantor Cabang Bandung ALGHANIM:**\n\n🏢 **Alamat:** Jl. Terusan Buahbatu No. 275C Kujangsari, Kec. Bandung Kidul, Kota Bandung, Jawa Barat 40287\n🗺️ **Google Maps:** https://maps.google.com/maps?q=Jl.+Terusan+Buahbatu+No.+275C+Kujangsari+Bandung+Kidul&t=&z=16\n📞 **Hotline WhatsApp:** **0813-1670-218**\n⏰ **Jam Operasional:** Senin–Sabtu 09.00–16.00 WIB (Jumat 09.00–14.00 WIB; Minggu tutup)\n\n*Melayani konsultasi, pendaftaran, dan penyerahan berkas bagi jamaah wilayah Bandung Raya & Priangan.*`;
   }
 
   // 6. SYARAT, PASPOR, DOKUMEN & VISA
@@ -210,7 +210,7 @@ function generateKnowledgeBaseReply(message: string, history: Array<{ sender?: s
     lower.includes("booking seat") ||
     lower.includes("kunci seat")
   ) {
-    return `**Tata Cara & Alur Pendaftaran Umroh di ALGHANIM:**\n\n1. **Pilih Paket & Tanggal:** Tentukan program (Reguler 9/12 hari, VIP, atau Tabungan Syariah).\n2. **Booking Seat & DP:** Setorkan uang muka (DP) mulai dari Rp 5.000.000 untuk mengunci nomor kursi penerbangan dan kamar hotel.\n3. **Serahkan Dokumen:** Paspor asli (masa berlaku min. 7 bulan, min. 2 kata), salinan KTP, KK, dan pasfoto 4x6 latar belakang putih (fokus wajah 80%).\n4. **Bimbingan Manasik:** Ikuti bimbingan manasik intensif sesuai Sunnah di Garut / Bandung.\n5. **Pelunasan & Berangkat:** Pelunasan biaya maksimal H-30 sebelum keberangkatan, lalu kumpul di Terminal 3 Bandara Soekarno Hatta.\n\n📍 *Bisa mendaftar langsung di Kantor Utama Garut (Jl. Jenderal Sudirman No. 30 (Copong), Sukamentri, Garut Kota, Kabupaten Garut) atau online via WhatsApp di **0813-1670-218**.*`;
+    return `**Tata Cara & Alur Pendaftaran Umroh di ALGHANIM:**\n\n1. **Pilih Paket & Tanggal:** Tentukan program (Reguler 9/12 hari, VIP Bintang 5, atau Tabungan Syariah).\n2. **Booking Seat & DP:** Setorkan uang muka (DP) mulai dari Rp 5.000.000 untuk mengunci nomor kursi penerbangan dan kamar hotel.\n3. **Serahkan Dokumen:** Paspor asli (masa berlaku min. 7 bulan, min. 2 kata), salinan KTP, KK, dan pasfoto 4x6 latar belakang putih (fokus wajah 80%).\n4. **Bimbingan Manasik:** Ikuti bimbingan manasik intensif sesuai Sunnah di Garut / Bandung.\n5. **Pelunasan & Berangkat:** Pelunasan biaya maksimal H-30 sebelum keberangkatan, lalu kumpul di Terminal 3 Bandara Soekarno Hatta.\n\n📍 *Bisa mendaftar langsung di Kantor Utama Garut (Jl. Jenderal Sudirman No. 30 (Copong), Sukamentri, Garut Kota, Kabupaten Garut) atau online via WhatsApp di **0813-1670-218**.*`;
   }
 
   // 11. FASILITAS & PERLENGKAPAN
@@ -230,7 +230,7 @@ function generateKnowledgeBaseReply(message: string, history: Array<{ sender?: s
 
   // 14. KONTAK & CS
   if (lower.includes("kontak") || lower.includes("wa") || lower.includes("whatsapp") || lower.includes("telepon") || lower.includes("call center") || lower.includes("cs")) {
-    return `**Kontak Resmi ALGHANIM & Mandala 525 Garut:**\n\n📱 **Hotline WhatsApp Resmi (24 Jam):** **0813-1670-218**\n☎️ **Telepon Kantor Garut:** (0262) 4890731\n📍 **Kantor Utama Garut:** Jl. Jenderal Sudirman No. 30 (Copong), Sukamentri, Garut Kota, Kabupaten Garut\n🗺️ **Google Maps Garut:** https://www.google.com/maps/place/Mandala+Umroh/@-7.1987676,107.913458,17z/data=!3m1!4b1!4m6!3m5!1s0x2e68b104425f10ab:0xab1f9dc7619e16f9!8m2!3d-7.1987676!4d107.913458!16s%2Fg%2F11b66kx955?entry=ttu&g_ep=EgoyMDI2MTAxMy4wIKXMDSoASAFQAw%3D%3D\n📍 **Kantor Bandung:** Jl. Terusan Buahbatu No. 275C, Kujangsari, Bandung Kidul\n🗺️ **Google Maps Bandung:** https://maps.google.com/maps?q=Jl.+Terusan+Buahbatu+No.+275C+Kujangsari+Bandung+Kidul&t=&z=16\n\n*Konsultan kami siap membantu konsultasi ibadah, cek paspor, dan simulasi biaya.*`;
+    return `**Kontak Resmi ALGHANIM & Mandala 525 Garut:**\n\n📱 **Hotline WhatsApp Resmi (24 Jam):** **0813-1670-218**\n☎️ **Telepon Kantor Garut:** (0262) 4890731\n📍 **Kantor Utama Garut:** Jl. Jenderal Sudirman No. 30 (Copong), Sukamentri, Garut Kota, Kabupaten Garut\n🗺️ **Google Maps Garut:** https://www.google.com/maps/place/Mandala+Umroh/@-7.1987676,107.913458,17z/data=!3m1!4b1!4m6!3m5!1s0x2e68b104425f10ab:0xab1f9dc7619e16f9!8m2!3d-7.1987676!4d107.913458!16s%2Fg%2F11b66kx955?entry=ttu&g_ep=EgoyMDI2MTAxMy4wIKXMDSoASAFQAw%3D%3D\n📍 **Kantor Bandung:** Jl. Terusan Buahbatu No. 275C Kujangsari, Kec. Bandung Kidul, Kota Bandung, Jawa Barat 40287\n🕘 **Jam Operasional Bandung:** Senin–Sabtu 09.00–16.00 WIB, Jumat 09.00–14.00 WIB.\n🗺️ **Google Maps Bandung:** https://maps.google.com/maps?q=Jl.+Terusan+Buahbatu+No.+275C+Kujangsari+Bandung+Kidul&t=&z=16\n\n*Konsultan kami siap membantu konsultasi ibadah, cek paspor, dan simulasi biaya.*`;
   }
 
   // 15. SALAM & SAPAAN
@@ -239,7 +239,7 @@ function generateKnowledgeBaseReply(message: string, history: Array<{ sender?: s
   }
 
   // Default intelligent contextual fallback
-  return `Assalamu'alaikum warahmatullah. Terima kasih atas pertanyaan Anda seputar **"${message}"**.\n\n**ALGHANIM Islamic Tour & Mandala 525 Garut** siap melayani:\n\n• 🌟 **Program Kemitraan & Agen:** Ujrah syiar berkah & bimbingan kemitraan cabang.\n• 🕋 **Paket Ibadah:** Umroh Reguler 9/12 Hari (Direct Saudia, hotel bintang 3/4), VIP Ka'bah View, Badal Umroh, & Tabungan Syariah.\n• 🏢 **Kantor Utama Garut:** Jl. Jenderal Sudirman No. 30 (Copong), Sukamentri, Garut Kota, Kabupaten Garut (Hotline WA: **0813-1670-218**).\n\nSilakan ketik pertanyaan spesifik mengenai kemitraan, harga paket, syarat paspor, atau lokasi kantor kami.`;
+  return `Assalamu'alaikum warahmatullah. Terima kasih atas pertanyaan Anda seputar **"${message}"**.\n\n**ALGHANIM Islamic Tour & Mandala 525 Garut** siap melayani:\n\n• 🌟 **Program Kemitraan & Agen:** Ujrah syiar berkah & bimbingan kemitraan cabang.\n• 🕋 **Paket Ibadah:** Umroh Reguler 9/12 Hari (Direct Saudia, Bintang 5), VIP Ka'bah View, Badal Umroh, & Tabungan Syariah.\n• 🏢 **Kantor Utama Garut:** Jl. Jenderal Sudirman No. 30 (Copong), Sukamentri, Garut Kota, Kabupaten Garut (Hotline WA: **0813-1670-218**).\n\nSilakan ketik pertanyaan spesifik mengenai kemitraan, harga paket, syarat paspor, atau lokasi kantor kami.`;
 }
 
 // Health check endpoint
@@ -251,7 +251,7 @@ app.get("/api/health", (req, res) => {
 app.post("/api/concierge/chat", async (req, res) => {
   const { message, history } = req.body;
 
-  if (!message || typeof message !== "string") {
+  if (!message || typeof message !== "string" || !message.trim()) {
     return res.status(400).json({ error: "Pesan tidak boleh kosong." });
   }
 

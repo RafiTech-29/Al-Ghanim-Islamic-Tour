@@ -52,9 +52,7 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
   // Subscribe to real-time packages from CMS / Firestore
   useEffect(() => {
     const unsubscribe = subscribeToPackages((items) => {
-      if (items && items.length > 0) {
-        setAvailablePackages(items.filter((item) => item.isActive !== false));
-      }
+      setAvailablePackages(items.filter((item) => item.isActive !== false && item.isArchived !== true));
     });
     return () => unsubscribe();
   }, []);
@@ -77,6 +75,13 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
       setFormData((prev) => ({
         ...prev,
         programType: selectedPackage.name,
+        roomType: selectedPackage.roomType === 'Triple'
+          ? 'Triple (Sekamar Ber-3)'
+          : selectedPackage.roomType === 'Double'
+            ? 'Double (Sekamar Ber-2 / Suami-Istri)'
+            : selectedPackage.roomType === 'Quad'
+              ? 'Quad (Sekamar Ber-4)'
+              : prev.roomType,
         targetMonth: selectedPackage.date || prev.targetMonth
       }));
     }
@@ -96,6 +101,7 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
   } | null>(null);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const [pdfDownloadedSuccess, setPdfDownloadedSuccess] = useState(false);
 
@@ -148,9 +154,13 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.fullName || !formData.phone) return;
+    if (!formData.fullName.trim() || !formData.phone.trim()) {
+      setSubmitError('Nama lengkap dan nomor WhatsApp wajib diisi.');
+      return;
+    }
 
     setIsSubmitting(true);
+    setSubmitError(null);
     const refCode = `REF/AG-${Date.now().toString().slice(-6)}/${new Date().getFullYear()}`;
     const snapshot = { ...formData, refCode };
 
@@ -165,11 +175,12 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
         message: `[${refCode}]\nNIK: ${formData.ktp && formData.ktp.trim() ? formData.ktp.trim() : 'Belum diisi'}\nRencana: ${formData.jamaahCount} (${formData.targetMonth})\nKamar: ${formData.roomType}\nEmail: ${formData.email || '-'}\nPesan: ${formData.message || 'Pendaftaran via Formulir Pendaftaran Paket Ibadah Website.'}`,
         status: 'Baru'
       });
+      setSubmittedSnapshot(snapshot);
     } catch (err) {
-      console.warn('Error saving contact to firestore:', err);
+      console.error('Error saving contact to Firestore:', err);
+      setSubmitError('Pendaftaran belum berhasil disimpan. Silakan coba kembali atau kirim data melalui WhatsApp.');
     } finally {
       setIsSubmitting(false);
-      setSubmittedSnapshot(snapshot);
     }
   };
 
@@ -432,6 +443,19 @@ Mohon panduan pendaftaran dan ketersediaan jadwalnya. Terima kasih.`;
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="max-w-3xl mx-auto space-y-4 text-xs">
+              {submitError && (
+                <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-800 space-y-3">
+                  <p>{submitError}</p>
+                  <button
+                    type="button"
+                    onClick={() => handleSendToWhatsApp(formData)}
+                    className="inline-flex items-center gap-2 rounded-lg bg-[#25D366] px-4 py-2 text-white font-bold"
+                  >
+                    <Phone className="w-4 h-4" />
+                    Kirim via WhatsApp
+                  </button>
+                </div>
+              )}
               {/* Row 1: Nama Lengkap, NIK/KTP, WA Aktif */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>

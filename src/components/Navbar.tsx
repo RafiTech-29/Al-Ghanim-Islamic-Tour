@@ -300,7 +300,7 @@ export const Navbar = ({
               {/* Item 7: Fasilitas */}
               <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-[#6E6E6E]">
                 <Building2 className="w-3.5 h-3.5 text-[#C5A059] flex-shrink-0" />
-                <span>Hotel Bintang 3/4 Dekat Masjidil Haram &amp; Nabawi</span>
+                <span>Hotel Bintang 5 Pelataran Masjidil Haram &amp; Nabawi</span>
               </div>
 
               <span className="text-[#C5A059]/40 font-bold">•</span>
@@ -761,7 +761,7 @@ export const Navbar = ({
             {mobileWisataOpen && (
               <div className="p-2 space-y-1 bg-white border-t border-gray-100 animate-in fade-in duration-150">
                 <button
-                  onClick={() => handleSubmenuClick('turki-plus')}
+                  onClick={() => handleSubmenuClick('wisata-halal')}
                   className="w-full text-left py-2 px-3 rounded-lg text-xs font-bold text-[#C5A059] bg-[#C5A059]/10 block"
                 >
                   Lihat Semua Wisata Halal →
@@ -934,3 +934,4 @@ export const Navbar = ({
     </>
   );
 };
+

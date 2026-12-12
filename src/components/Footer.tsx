@@ -285,7 +285,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavClick, onOpenLegal, onOpenR
             <div className="flex items-center gap-3">
               {/* Facebook */}
               <a
-                href="https://facebook.com"
+                href="https://facebook.com/alghanimislamictour"
                 target="_blank"
                 rel="noreferrer"
                 title="Facebook ALGHANIM"

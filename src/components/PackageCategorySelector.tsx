@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { CATEGORIZED_PACKAGES } from '../data/packageCategories';
 import { subscribeToPackages } from '../lib/firestoreService';
 import { PackageScheduleItem } from '../types';
 import { Layers, Edit2 } from 'lucide-react';
@@ -23,7 +22,7 @@ interface PackageCategorySelectorProps {
   className?: string;
 }
 
-const CATEGORY_TABS = ['Reguler', 'Ramadhan', 'Plus Wisata', 'Haji Resmi'] as const;
+const CATEGORY_TABS = ['Reguler', 'Umroh Privat', 'Tabungan Umroh', 'Ramadhan', 'Plus Wisata', 'Haji Resmi', 'Badal Umroh'] as const;
 type CategoryTab = typeof CATEGORY_TABS[number];
 
 export const PackageCategorySelector: React.FC<PackageCategorySelectorProps> = ({
@@ -40,20 +39,21 @@ export const PackageCategorySelector: React.FC<PackageCategorySelectorProps> = (
   // Subscribe to real-time Firestore packages so CMS additions & edits immediately reflect
   useEffect(() => {
     const unsub = subscribeToPackages((items) => {
-      if (items && items.length > 0) {
-        setLivePackages(items.filter((item) => item.isActive !== false));
-      }
+      setLivePackages(items.filter((item) => item.isActive !== false && item.isArchived !== true));
     });
     return () => unsub();
   }, []);
 
-  // Organize live packages + fallback into 4 clean category buckets
+  // Group the same live package records that power the public catalog.
   const packagesByCategory = useMemo(() => {
     const map: Record<CategoryTab, FullPackageInfo[]> = {
       'Reguler': [],
+      'Umroh Privat': [],
+      'Tabungan Umroh': [],
       'Ramadhan': [],
       'Plus Wisata': [],
-      'Haji Resmi': []
+      'Haji Resmi': [],
+      'Badal Umroh': []
     };
 
     if (livePackages.length > 0) {
@@ -62,7 +62,13 @@ export const PackageCategorySelector: React.FC<PackageCategorySelectorProps> = (
         const title = (pkg.title || '').toLowerCase();
 
         let targetTab: CategoryTab = 'Reguler';
-        if (cat.includes('ramadhan') || title.includes('ramadhan') || title.includes('lailatul')) {
+        if (cat === 'umroh-custom') {
+          targetTab = 'Umroh Privat';
+        } else if (cat === 'tabungan') {
+          targetTab = 'Tabungan Umroh';
+        } else if (cat.includes('badal') || title.includes('badal')) {
+          targetTab = 'Badal Umroh';
+        } else if (cat.includes('ramadhan') || title.includes('ramadhan') || title.includes('lailatul')) {
           targetTab = 'Ramadhan';
         } else if (cat.includes('wisata') || cat.includes('halal') || title.includes('wisata') || title.includes('turki') || title.includes('dubai') || title.includes('plus')) {
           targetTab = 'Plus Wisata';
@@ -83,20 +89,6 @@ export const PackageCategorySelector: React.FC<PackageCategorySelectorProps> = (
         });
       });
     }
-
-    // Ensure each category has options by populating from CATEGORIZED_PACKAGES if empty or complementary
-    CATEGORY_TABS.forEach((tab) => {
-      if (map[tab].length === 0) {
-        const staticCat = CATEGORIZED_PACKAGES.find((c) => c.badge === tab);
-        if (staticCat) {
-          map[tab] = staticCat.packages.map((p) => ({
-            name: p.name,
-            defaultPrice: p.defaultPrice,
-            duration: p.duration
-          }));
-        }
-      }
-    });
 
     return map;
   }, [livePackages]);
@@ -166,16 +158,34 @@ export const PackageCategorySelector: React.FC<PackageCategorySelectorProps> = (
       </div>
 
       {isManualInput ? (
-        <input
-          type="text"
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder="Ketik nama paket kustom..."
-          className="w-full bg-[#F5F5F5] border border-gray-200 rounded-xl px-3.5 py-2 text-xs text-[#1A1A1A] outline-none focus:border-[#A67C52]"
-        />
+        <div className="space-y-2">
+          <select
+            value={(Object.values(packagesByCategory).flat() as FullPackageInfo[]).some((pkg) => pkg.name === value) ? value : ''}
+            onChange={(e) => {
+              if (e.target.value) handleSelectPackage(e.target.value);
+            }}
+            className="w-full bg-[#F5F5F5] border border-gray-200 rounded-xl px-3 py-2 text-xs text-[#1A1A1A] outline-none focus:border-[#A67C52] cursor-pointer"
+          >
+            <option value="">Pilih paket yang tersedia (opsional)</option>
+            {CATEGORY_TABS.map((category) => (
+              <optgroup key={category} label={category}>
+                {packagesByCategory[category].map((pkg) => (
+                  <option key={`${category}-${pkg.name}`} value={pkg.name}>{pkg.name} ({pkg.defaultPrice})</option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+          <input
+            type="text"
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder="Atau ketik nama paket kustom..."
+            className="w-full bg-[#F5F5F5] border border-gray-200 rounded-xl px-3.5 py-2 text-xs text-[#1A1A1A] outline-none focus:border-[#A67C52]"
+          />
+        </div>
       ) : (
         <div className="space-y-2">
-          {/* 4 Clean Categories strictly within bounds: Reguler, Ramadhan, Plus Wisata, Haji Resmi */}
+          {/* Package categories follow the same live package collection as the catalog. */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-gray-100/90 rounded-xl border border-gray-200/80">
             {CATEGORY_TABS.map((cat) => (
               <button

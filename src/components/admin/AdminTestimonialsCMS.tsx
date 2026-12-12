@@ -57,6 +57,7 @@ export const AdminTestimonialsCMS: React.FC<AdminTestimonialsCMSProps> = ({
     date: new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })
   });
   const [isSubmittingManual, setIsSubmittingManual] = useState(false);
+  const [manualFormError, setManualFormError] = useState('');
 
   // Statistics
   const totalCount = testimonials.length;
@@ -133,7 +134,7 @@ export const AdminTestimonialsCMS: React.FC<AdminTestimonialsCMSProps> = ({
 
   const handleDeleteReply = async (id: string) => {
     try {
-      await onUpdateTestimonial(id, { adminReply: undefined });
+      await onUpdateTestimonial(id, { adminReply: null });
       onShowToast('Balasan admin berhasil dihapus.');
     } catch (err) {
       console.error(err);
@@ -160,10 +161,15 @@ export const AdminTestimonialsCMS: React.FC<AdminTestimonialsCMSProps> = ({
   // Handle Add Manual Testimonial
   const handleSaveManual = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!manualForm.name.trim() || !manualForm.comment.trim()) {
-      onShowToast('Nama dan isi ulasan wajib diisi.');
+    if (!manualForm.name.trim()) {
+      setManualFormError('Nama jamaah wajib diisi.');
       return;
     }
+    if (!manualForm.comment.trim()) {
+      setManualFormError('Isi testimoni wajib diisi.');
+      return;
+    }
+    setManualFormError('');
 
     try {
       setIsSubmittingManual(true);
@@ -213,7 +219,7 @@ export const AdminTestimonialsCMS: React.FC<AdminTestimonialsCMSProps> = ({
         </div>
 
         <button
-          onClick={() => setIsAddModalOpen(true)}
+          onClick={() => { setManualFormError(''); setIsAddModalOpen(true); }}
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#A67C52] hover:bg-[#8d6641] text-white text-xs font-bold transition-all shadow-md shadow-[#A67C52]/20 cursor-pointer self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />
@@ -597,7 +603,8 @@ export const AdminTestimonialsCMS: React.FC<AdminTestimonialsCMSProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSaveManual} className="space-y-4">
+            <form noValidate onSubmit={handleSaveManual} className="space-y-4">
+              {manualFormError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">{manualFormError}</p>}
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-gray-700 mb-1">
