@@ -310,6 +310,47 @@ export const SLIDER_PACKAGES: SliderPackageItem[] = [
   }
 ];
 
+const mapScheduleItemsToSlider = (items: PackageScheduleItem[]): SliderPackageItem[] =>
+  items.map((item) => {
+    let category: SliderPackageItem['category'] = 'reguler';
+    if (item.category === 'haji-khusus') category = 'haji';
+    else if (item.category === 'wisata-halal') category = 'plus';
+    else if (item.category === 'umroh-custom') category = 'premium';
+    else if (item.title.toLowerCase().includes('ramadhan')) category = 'ramadhan';
+
+    return {
+      id: item.id,
+      category,
+      flyerImage: item.image || 'https://images.unsplash.com/photo-1591604129939-f1efa4d9f7fa?auto=format&fit=crop&w=800&q=80',
+      flyerTitle: item.title.toUpperCase(),
+      flyerDurationBadge: (item.duration || '9 Hari').toUpperCase(),
+      flyerRouteText: item.description || 'Program Ibadah Sesuai Sunnah',
+      flyerFreePerks: item.programHighlights?.length
+        ? item.programHighlights.slice(0, 4)
+        : item.features?.length
+          ? item.features.map((feature) => typeof feature === 'string' ? feature : feature.text || '').slice(0, 4)
+          : ['FREE Air Zam-zam 5L', 'FREE Perlengkapan Koper', 'Full Board Masakan Nusantara'],
+      pricing: {
+        quad: item.priceQuad || item.quadPrice || item.price,
+        triple: item.priceTriple || item.triplePrice || item.price,
+        double: item.priceDouble || item.doublePrice || item.price
+      },
+      hotelInfo: {
+        madinah: item.hotelMadinah || '-',
+        makkah: item.hotelMakkah || '-'
+      },
+      cardTitle: item.title,
+      durationPill: item.duration || '9 Hari',
+      flightPill: item.airline || 'Direct Flight',
+      flightType: (item.airline || '').toLowerCase().includes('saudia') || (item.airline || '').toLowerCase().includes('garuda') ? 'Direct' : 'Transit',
+      availableSeats: item.availableSeats,
+      totalSeats: item.totalSeats,
+      isPopular: item.badge?.variant === 'premium' || item.badge?.variant === 'exclusive',
+      isPromo: item.badge?.variant === 'saving',
+      scheduleItemData: item
+    };
+  });
+
 interface PackagesSliderSectionProps {
   onOpenDetailModal: (pkg: PackageScheduleItem) => void;
   onOpenConsultation?: (packageName: string) => void;
@@ -335,7 +376,7 @@ export const PackagesSliderSection: React.FC<PackagesSliderSectionProps> = ({
   const [isPaused, setIsPaused] = useState(false);
   const [activeFilter, setActiveFilter] = useState<'all' | 'reguler' | 'plus' | 'premium' | 'haji'>('all');
   const [viewMode, setViewMode] = useState<'slider' | 'table'>('slider');
-  const [sliderItems, setSliderItems] = useState<SliderPackageItem[]>(SLIDER_PACKAGES);
+  const [sliderItems, setSliderItems] = useState<SliderPackageItem[]>(() => mapScheduleItemsToSlider(DETAILED_SCHEDULES));
   const [scheduleList, setScheduleList] = useState<PackageScheduleItem[]>(DETAILED_SCHEDULES);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const sectionRef = useRef<HTMLElement | null>(null);
@@ -359,50 +400,9 @@ export const PackagesSliderSection: React.FC<PackagesSliderSectionProps> = ({
 
   useEffect(() => {
     const unsubscribe = subscribeToPackages((firestoreItems) => {
-      if (firestoreItems && firestoreItems.length > 0) {
-        const activeItems = firestoreItems.filter((item) => item.isActive !== false);
-        setScheduleList(activeItems);
-        const mappedItems: SliderPackageItem[] = activeItems.map((item) => {
-          let cat: SliderPackageItem['category'] = 'reguler';
-          if (item.category === 'haji-khusus') cat = 'haji';
-          else if (item.category === 'wisata-halal') cat = 'plus';
-          else if (item.category === 'umroh-custom') cat = 'premium';
-          else if (item.title.toLowerCase().includes('ramadhan')) cat = 'ramadhan';
-
-          return {
-            id: item.id,
-            category: cat,
-            flyerImage: item.image || 'https://images.unsplash.com/photo-1591604129939-f1efa4d9f7fa?auto=format&fit=crop&w=800&q=80',
-            flyerTitle: item.title.toUpperCase(),
-            flyerDurationBadge: (item.duration || '9 Hari').toUpperCase(),
-            flyerRouteText: item.description || 'Program Ibadah Sesuai Sunnah • Fasilitas Hotel Bintang 5',
-            flyerFreePerks: (item.programHighlights && item.programHighlights.length > 0)
-              ? item.programHighlights.slice(0, 4)
-              : item.features && item.features.length > 0
-                ? item.features.map(f => typeof f === 'string' ? f : (f as any).text || '').slice(0, 4)
-                : ['FREE Air Zam-zam 5L', 'FREE Perlengkapan Koper', 'Full Board Masakan Nusantara'],
-            pricing: {
-              quad: item.priceQuad || item.quadPrice || item.price,
-              triple: item.priceTriple || item.triplePrice || (item as any).pricing?.triple || item.price,
-              double: item.priceDouble || item.doublePrice || (item as any).pricing?.double || item.price
-            },
-            hotelInfo: {
-              madinah: item.hotelMadinah || 'Hotel Bintang 4/5',
-              makkah: item.hotelMakkah || 'Hotel Bintang 5 Dekat Masjid'
-            },
-            cardTitle: item.title,
-            durationPill: item.duration || '9 Hari',
-            flightPill: item.airline || 'Direct Flight',
-            flightType: (item.airline || '').toLowerCase().includes('saudia') || (item.airline || '').toLowerCase().includes('garuda') ? 'Direct' : 'Transit',
-            availableSeats: item.availableSeats,
-            totalSeats: item.totalSeats,
-            isPopular: item.badge?.variant === 'premium' || item.badge?.variant === 'exclusive',
-            isPromo: item.badge?.variant === 'saving',
-            scheduleItemData: item
-          };
-        });
-        setSliderItems(mappedItems);
-      }
+      const activeItems = firestoreItems.filter((item) => item.isActive !== false && item.isArchived !== true);
+      setScheduleList(activeItems);
+      setSliderItems(mapScheduleItemsToSlider(activeItems));
     });
     return () => unsubscribe();
   }, []);
@@ -680,17 +680,18 @@ export const PackagesSliderSection: React.FC<PackagesSliderSectionProps> = ({
             </div>
           </div>
         ) : (
-          <div
-            ref={scrollContainerRef}
-            onMouseEnter={() => setIsPaused(true)}
-            onMouseLeave={() => setIsPaused(false)}
-            onTouchStart={() => setIsPaused(true)}
-            onTouchEnd={() => {
-              setTimeout(() => setIsPaused(false), 3000);
-            }}
-            className="flex gap-3.5 sm:gap-6 overflow-x-auto scroll-smooth no-scrollbar py-2 sm:py-4 px-1 sm:px-2 cursor-grab active:cursor-grabbing"
-            style={{ scrollBehavior: 'auto' }}
-          >
+          <div className="relative group/slider">
+            <div
+              ref={scrollContainerRef}
+              onMouseEnter={() => setIsPaused(true)}
+              onMouseLeave={() => setIsPaused(false)}
+              onTouchStart={() => setIsPaused(true)}
+              onTouchEnd={() => {
+                setTimeout(() => setIsPaused(false), 3000);
+              }}
+              className="flex gap-3.5 sm:gap-6 overflow-x-auto scroll-smooth no-scrollbar py-2 sm:py-4 px-1 sm:px-2 cursor-grab active:cursor-grabbing"
+              style={{ scrollBehavior: 'auto' }}
+            >
           {displayPackages.map((pkg, index) => {
             const isAlmostFull = pkg.availableSeats <= 4;
 
@@ -819,7 +820,30 @@ export const PackagesSliderSection: React.FC<PackagesSliderSectionProps> = ({
               </div>
             );
           })}
-        </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setIsPaused(true);
+                handleManualScroll('left');
+              }}
+              aria-label="Geser paket ke kiri"
+              className="absolute left-2 top-1/2 z-20 -translate-y-1/2 rounded-full bg-white/95 p-2 text-[#704828] shadow-md transition-opacity hover:bg-white focus:opacity-100 cursor-pointer opacity-80 sm:opacity-0 sm:group-hover/slider:opacity-100"
+            >
+              <ChevronLeft className="h-5 w-5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIsPaused(true);
+                handleManualScroll('right');
+              }}
+              aria-label="Geser paket ke kanan"
+              className="absolute right-2 top-1/2 z-20 -translate-y-1/2 rounded-full bg-white/95 p-2 text-[#704828] shadow-md transition-opacity hover:bg-white focus:opacity-100 cursor-pointer opacity-80 sm:opacity-0 sm:group-hover/slider:opacity-100"
+            >
+              <ChevronRight className="h-5 w-5" />
+            </button>
+          </div>
         )}
 
         {/* Clean Center Action Button to View Full Catalog */}

@@ -59,6 +59,7 @@ import {
   isCustomFlyerAvailable, 
   isCustomItineraryAvailable 
 } from '../../utils/packageDocManager';
+import { isValidHttpUrl, isValidImageSource } from '../../utils/urlValidation';
 
 // 7 Preset template poster foto jemaah resmi Alghanim
 const PRESET_POSTERS = [
@@ -99,6 +100,9 @@ export const AdminPackagesCMS: React.FC = () => {
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [visibilityFilter, setVisibilityFilter] = useState<'active' | 'archived' | 'all'>('active');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [quickPriceError, setQuickPriceError] = useState('');
+  const [formError, setFormError] = useState('');
+  const [docsFormError, setDocsFormError] = useState('');
 
   // View Mode: Cards vs Clean Pricelist Master Table (Default 'cards' sesuai permintaan)
   const [viewMode, setViewMode] = useState<'table' | 'cards'>('cards');
@@ -221,6 +225,7 @@ export const AdminPackagesCMS: React.FC = () => {
   };
 
   const handleOpenCreate = () => {
+    setFormError('');
     setModalMode('create');
     setEditingId(null);
     setFormData({
@@ -256,6 +261,7 @@ export const AdminPackagesCMS: React.FC = () => {
   };
 
   const handleOpenEdit = (pkg: PackageScheduleItem) => {
+    setFormError('');
     setModalMode('edit');
     setEditingId(pkg.id);
     const poster = pkg.image || (pkg as any).posterUrl || PRESET_POSTERS[0].url;
@@ -303,6 +309,7 @@ export const AdminPackagesCMS: React.FC = () => {
 
   // Open Quick Document Manager (Flyer & Itinerary)
   const handleOpenDocsModal = (pkg: PackageScheduleItem) => {
+    setDocsFormError('');
     setDocsModal({
       isOpen: true,
       pkg,
@@ -320,6 +327,7 @@ export const AdminPackagesCMS: React.FC = () => {
   ) => {
     const fieldName = targetDoc === 'flyer' ? 'flyerUrl' : 'itineraryPdfUrl';
     const pkgId = sourceModal === 'full' ? editingId : docsModal.pkg?.id;
+    const previousUrl = sourceModal === 'full' ? formData[fieldName] : docsModal[fieldName];
 
     if (sourceModal === 'full') {
       setFormData(prev => ({ ...prev, [fieldName]: '' }));
@@ -342,8 +350,13 @@ export const AdminPackagesCMS: React.FC = () => {
         }));
         showToast(`✓ File ${targetDoc === 'flyer' ? 'Flyer' : 'Itinerary'} berhasil dihapus permanen & kembali ke template otomatis.`);
       } catch (err) {
-        console.warn('Silent fallback for field deletion:', err);
-        showToast(`✓ File ${targetDoc === 'flyer' ? 'Flyer' : 'Itinerary'} ditandai dihapus.`);
+        console.error('Error deleting package document field:', err);
+        if (sourceModal === 'full') {
+          setFormData((previous) => ({ ...previous, [fieldName]: previousUrl || '' }));
+        } else {
+          setDocsModal((previous) => ({ ...previous, [fieldName]: previousUrl || '' }));
+        }
+        showToast(`Gagal menghapus ${targetDoc === 'flyer' ? 'Flyer' : 'Itinerary'} dari Firestore. Data sebelumnya dipulihkan; coba lagi.`);
       }
     } else {
       showToast(`✓ File ${targetDoc === 'flyer' ? 'Flyer' : 'Itinerary'} berhasil dihapus.`);
@@ -355,10 +368,20 @@ export const AdminPackagesCMS: React.FC = () => {
     e.preventDefault();
     if (!docsModal.pkg) return;
 
-    setIsSaving(true);
     const flyerClean = docsModal.flyerUrl.trim();
     const itineraryClean = docsModal.itineraryPdfUrl.trim();
+    if (docsModal.flyerInputType === 'url' && flyerClean && !isValidHttpUrl(flyerClean)) {
+      setDocsFormError('URL brosur tidak valid. Gunakan tautan HTTP(S) yang lengkap.');
+      return;
+    }
+    if (docsModal.itineraryInputType === 'url' && itineraryClean && !isValidHttpUrl(itineraryClean)) {
+      setDocsFormError('URL itinerary tidak valid. Gunakan tautan HTTP(S) yang lengkap.');
+      return;
+    }
+    setDocsFormError('');
+    setIsSaving(true);
 
+    const previousPackage = packages.find((item) => item.id === docsModal.pkg?.id);
     // Optimistic local state update
     setPackages(prev => prev.map(p => {
       if (p.id !== docsModal.pkg!.id) return p;
@@ -386,8 +409,10 @@ export const AdminPackagesCMS: React.FC = () => {
       setDocsModal(prev => ({ ...prev, isOpen: false }));
     } catch (err) {
       console.error('Error updating package docs:', err);
-      showToast('✓ Dokumen disimpan secara lokal (tersinkron di sesi ini)');
-      setDocsModal(prev => ({ ...prev, isOpen: false }));
+      if (previousPackage) {
+        setPackages((previous) => previous.map((item) => item.id === previousPackage.id ? previousPackage : item));
+      }
+      showToast('Gagal menyimpan dokumen paket ke Firestore. Periksa koneksi lalu coba lagi.');
     } finally {
       setIsSaving(false);
     }
@@ -399,7 +424,7 @@ export const AdminPackagesCMS: React.FC = () => {
     if (!file) return;
 
     if (file.size > 850 * 1024) {
-      alert(`Peringatan: Ukuran file (${(file.size / 1024).toFixed(0)} KB) melebihi batas 800 KB untuk penyimpanan langsung database.\n\nSaran Praktis: Silakan salin tautan/link share publik file ini dari Google Drive atau Canva dan masukkan pada tab 'Tautan / Link Langsung', atau kompres file terlebih dahulu.`);
+      showToast(`Peringatan: ukuran file ${(file.size / 1024).toFixed(0)} KB melebihi batas 800 KB. Gunakan tautan publik atau kompres file.`);
       return;
     }
 
@@ -421,7 +446,7 @@ export const AdminPackagesCMS: React.FC = () => {
     if (!file) return;
 
     if (file.size > 850 * 1024) {
-      alert(`Peringatan: Ukuran file (${(file.size / 1024).toFixed(0)} KB) melebihi batas 800 KB untuk penyimpanan langsung database.\n\nSaran Praktis: Silakan salin tautan/link share publik file ini dari Google Drive atau Canva dan masukkan pada tab 'Tautan / Link Langsung', atau kompres file terlebih dahulu.`);
+      showToast(`Peringatan: ukuran file ${(file.size / 1024).toFixed(0)} KB melebihi batas 800 KB. Gunakan tautan publik atau kompres file.`);
       return;
     }
 
@@ -440,6 +465,7 @@ export const AdminPackagesCMS: React.FC = () => {
 
   // Open Quick Price & Room Editor
   const handleOpenQuickPrice = (pkg: PackageScheduleItem) => {
+    setQuickPriceError('');
     setQuickPriceModal({
       isOpen: true,
       pkgId: pkg.id,
@@ -461,8 +487,21 @@ export const AdminPackagesCMS: React.FC = () => {
   const handleSaveQuickPrice = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!quickPriceModal.pkgId) return;
+    const prices = [quickPriceModal.price, quickPriceModal.quadPrice, quickPriceModal.triplePrice, quickPriceModal.doublePrice];
+    if (prices.some((price) => !price.trim())) {
+      setQuickPriceError('Harga utama dan seluruh harga tipe kamar wajib diisi.');
+      return;
+    }
+    if (!Number.isInteger(Number(quickPriceModal.totalSeats)) || quickPriceModal.totalSeats < 1 ||
+        !Number.isInteger(Number(quickPriceModal.availableSeats)) || quickPriceModal.availableSeats < 0 ||
+        quickPriceModal.availableSeats > quickPriceModal.totalSeats) {
+      setQuickPriceError('Kuota harus berupa angka valid; sisa kursi tidak boleh melebihi total kuota.');
+      return;
+    }
+    setQuickPriceError('');
 
     setIsSaving(true);
+    const previousQuickPricePackage = packages.find((item) => item.id === quickPriceModal.pkgId);
     const updates: Partial<PackageScheduleItem> = {
       price: quickPriceModal.price,
       quadPrice: quickPriceModal.quadPrice || quickPriceModal.price,
@@ -486,8 +525,10 @@ export const AdminPackagesCMS: React.FC = () => {
       setQuickPriceModal(prev => ({ ...prev, isOpen: false }));
     } catch (err) {
       console.error('Error updating quick price:', err);
-      showToast('⚠️ Perubahan disimpan secara lokal (mode offline).');
-      setQuickPriceModal(prev => ({ ...prev, isOpen: false }));
+      if (previousQuickPricePackage) {
+        setPackages((previous) => previous.map((item) => item.id === previousQuickPricePackage.id ? previousQuickPricePackage : item));
+      }
+      showToast('Gagal menyimpan perubahan harga ke Firestore. Periksa koneksi lalu coba lagi.');
     } finally {
       setIsSaving(false);
     }
@@ -506,7 +547,7 @@ export const AdminPackagesCMS: React.FC = () => {
       setFormData(prev => ({ ...prev, posterUrl: compressedBase64 }));
     } catch (error) {
       console.error('Error compressing image:', error);
-      alert('Gagal memproses gambar. Pastikan format file adalah JPG, PNG, atau WebP.');
+      showToast('Gagal memproses gambar. Pastikan format file adalah JPG, PNG, atau WebP.');
     } finally {
       setIsCompressing(false);
     }
@@ -516,34 +557,62 @@ export const AdminPackagesCMS: React.FC = () => {
     e.preventDefault();
 
     if (!formData.title.trim()) {
-      alert('Mohon isi Judul Paket');
+      setFormError('Mohon isi Judul Paket.');
       return;
     }
     if (!formData.price.trim()) {
-      alert('Mohon isi Harga Paket');
+      setFormError('Mohon isi Harga Paket.');
       return;
     }
-
-    setIsSaving(true);
-
+    if (!formData.departureDate.trim() || !formData.duration.trim() || !formData.airline.trim() ||
+        !formData.hotelMakkah.trim() || !formData.hotelMadinah.trim()) {
+      setFormError('Tanggal keberangkatan, durasi, maskapai, serta hotel Makkah dan Madinah wajib dilengkapi.');
+      return;
+    }
+    if (!isValidImageSource(uploadPreview || formData.posterUrl || '')) {
+      setFormError('Sumber foto paket tidak valid. Gunakan URL HTTP(S), path lokal, atau unggah gambar.');
+      return;
+    }
     const highlightsArray = highlightsInput
       .split('\n')
-      .map(s => s.trim())
-      .filter(s => s.length > 0);
+      .map((item) => item.trim())
+      .filter(Boolean);
+    if (highlightsArray.length === 0) {
+      setFormError('Mohon isi minimal satu poin keunggulan / fasilitas paket.');
+      return;
+    }
+    const flyerClean = (formData.flyerUrl || '').trim();
+    const itineraryClean = (formData.itineraryPdfUrl || '').trim();
+    if (formFlyerMode === 'url' && flyerClean && !isValidHttpUrl(flyerClean)) {
+      setFormError('URL flyer tidak valid. Gunakan tautan HTTP(S) yang lengkap.');
+      return;
+    }
+    if (formItineraryMode === 'url' && itineraryClean && !isValidHttpUrl(itineraryClean)) {
+      setFormError('URL itinerary tidak valid. Gunakan tautan HTTP(S) yang lengkap.');
+      return;
+    }
+    if (Number(formData.totalSeats) < 1 || Number(formData.availableSeats) < 0 ||
+        Number(formData.availableSeats) > Number(formData.totalSeats)) {
+      setFormError('Kuota kursi tidak valid. Sisa kursi harus berada di antara 0 dan total kuota.');
+      return;
+    }
+    setFormError('');
+
+    setIsSaving(true);
 
     const posterImage = uploadPreview || formData.posterUrl || PRESET_POSTERS[0].url;
 
     const payload: Omit<PackageScheduleItem, 'id'> = {
-      title: formData.title,
+      title: formData.title.trim(),
       category: formData.category,
-      departureDate: formData.departureDate,
-      duration: formData.duration,
-      airline: formData.airline,
+      departureDate: formData.departureDate.trim(),
+      duration: formData.duration.trim(),
+      airline: formData.airline.trim(),
       airlineLogoText: formData.airline.toLowerCase().includes('saudia') ? 'SAUDIA' : formData.airline.toLowerCase().includes('garuda') ? 'GARUDA' : 'FLIGHT',
-      hotelMakkah: formData.hotelMakkah,
-      hotelMadinah: formData.hotelMadinah,
+      hotelMakkah: formData.hotelMakkah.trim(),
+      hotelMadinah: formData.hotelMadinah.trim(),
       hotelDistanceMakkah: formData.makkahDistance || '0m Depan Masjidil Haram',
-      price: formData.price,
+      price: formData.price.trim(),
       quadPrice: (formData as any).quadPrice || formData.price,
       triplePrice: (formData as any).triplePrice,
       doublePrice: (formData as any).doublePrice,
@@ -556,10 +625,11 @@ export const AdminPackagesCMS: React.FC = () => {
       isActive: formData.isActive !== false,
       isArchived: formData.isActive === false,
       archivedAt: formData.isActive === false ? formData.archivedAt || new Date().toISOString() : undefined,
+      archiveStatusManaged: true,
       image: posterImage,
       imageAlt: formData.title,
-      flyerUrl: formData.flyerUrl ? formData.flyerUrl.trim() : '',
-      itineraryPdfUrl: formData.itineraryPdfUrl ? formData.itineraryPdfUrl.trim() : '',
+      flyerUrl: flyerClean,
+      itineraryPdfUrl: itineraryClean,
       badge: formData.badge ? { text: formData.badge, variant: 'premium' } : undefined,
       description: formData.description || 'Program ibadah umroh berkualitas dan amanah sesuai sunnah Rasulullah ﷺ.',
       programHighlights: highlightsArray,
@@ -576,6 +646,7 @@ export const AdminPackagesCMS: React.FC = () => {
           ]
     };
 
+    const previousPackage = editingId ? packages.find((pkg) => pkg.id === editingId) : undefined;
     // Optimistic UI updates for instant response
     if (editingId) {
       setPackages(prev => prev.map(pkg => {
@@ -599,9 +670,10 @@ export const AdminPackagesCMS: React.FC = () => {
       setIsModalOpen(false);
     } catch (err) {
       console.error('Error saving package to Firestore:', err);
-      // Fallback message with graceful handling
-      showToast('✓ Data berhasil disimpan di tampilan (koneksi database sinkronisasi)');
-      setIsModalOpen(false);
+      if (previousPackage) {
+        setPackages((previous) => previous.map((pkg) => pkg.id === previousPackage.id ? previousPackage : pkg));
+      }
+      showToast('Gagal menyimpan paket ke Firestore. Periksa koneksi lalu coba lagi.');
     } finally {
       setIsSaving(false);
     }
@@ -615,7 +687,7 @@ export const AdminPackagesCMS: React.FC = () => {
       setDeleteConfirm({ isOpen: false, id: '', title: '' });
     } catch (err) {
       console.error('Error deleting package:', err);
-      alert('Gagal menghapus paket.');
+      showToast('Gagal menghapus paket dari Firestore. Periksa koneksi lalu coba lagi.');
     }
   };
 
@@ -628,6 +700,7 @@ export const AdminPackagesCMS: React.FC = () => {
     const updates: Partial<PackageScheduleItem> = {
       isActive: wasArchived,
       isArchived: !wasArchived,
+      archiveStatusManaged: true,
       ...(!wasArchived ? { archivedAt: new Date().toISOString() } : {})
     };
     setPackages((previous) => previous.map((item) => item.id === pkg.id ? { ...item, ...updates } : item));
@@ -655,8 +728,10 @@ export const AdminPackagesCMS: React.FC = () => {
     <div className="space-y-6">
       {/* Toast Alert */}
       {toastMessage && (
-        <div className="fixed top-5 right-5 z-50 flex items-center gap-2.5 px-5 py-3.5 rounded-2xl bg-[#1A1A1A] text-white shadow-2xl border border-gray-700 text-xs animate-bounce">
-          <CheckCircle className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+        <div className={`fixed top-5 right-5 z-50 flex items-center gap-2.5 px-5 py-3.5 rounded-2xl bg-[#1A1A1A] text-white shadow-2xl text-xs animate-bounce ${toastMessage.startsWith('Gagal') || toastMessage.startsWith('Peringatan') ? 'border border-rose-500' : 'border border-gray-700'}`}>
+          {toastMessage.startsWith('Gagal') || toastMessage.startsWith('Peringatan')
+            ? <AlertCircle className="w-4 h-4 text-rose-400 flex-shrink-0" />
+            : <CheckCircle className="w-4 h-4 text-emerald-400 flex-shrink-0" />}
           <span className="font-semibold">{toastMessage}</span>
         </div>
       )}
@@ -773,9 +848,9 @@ export const AdminPackagesCMS: React.FC = () => {
           >
             <option value="all">Semua Kategori ({packages.length})</option>
             <option value="umroh-reguler">Umroh Reguler</option>
-            <option value="umroh-custom">Umroh VIP / Custom</option>
-            <option value="haji-khusus">Haji Khusus &amp; Furoda</option>
-            <option value="tabungan">Tabungan Syariah</option>
+            <option value="umroh-custom">Umroh Privat (Custom)</option>
+            <option value="haji-khusus">Paket Haji (Khusus/Furoda)</option>
+            <option value="tabungan">Tabungan Umroh</option>
             <option value="badal-umroh">Badal Umroh</option>
             <option value="wisata-halal">Wisata Halal</option>
             <option value="visa-tiket-la">Visa &amp; Tiket</option>
@@ -1084,7 +1159,8 @@ export const AdminPackagesCMS: React.FC = () => {
               </button>
             </div>
 
-            <form onSubmit={handleSaveQuickPrice} className="space-y-4">
+            <form noValidate onSubmit={handleSaveQuickPrice} className="space-y-4">
+              {quickPriceError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">{quickPriceError}</p>}
               {/* Harga Utama / Dasar */}
               <div>
                 <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
@@ -1255,7 +1331,8 @@ export const AdminPackagesCMS: React.FC = () => {
             </div>
 
             {/* Modal Form */}
-            <form onSubmit={handleSavePackage} className="p-5 sm:p-6 space-y-5">
+            <form noValidate onSubmit={handleSavePackage} className="p-5 sm:p-6 space-y-5">
+              {formError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">{formError}</p>}
               {/* 1. Judul & Kategori */}
               <div className="space-y-4">
                 <div>
@@ -1283,9 +1360,9 @@ export const AdminPackagesCMS: React.FC = () => {
                       className="w-full bg-[#F9F9F9] border border-gray-200 focus:border-[#A67C52] rounded-xl px-3 py-2.5 text-xs text-[#1A1A1A] outline-none cursor-pointer"
                     >
                       <option value="umroh-reguler">Umroh Reguler</option>
-                      <option value="umroh-custom">Umroh VIP / Custom</option>
-                      <option value="haji-khusus">Haji Khusus &amp; Furoda</option>
-                      <option value="tabungan">Tabungan Syariah</option>
+                      <option value="umroh-custom">Umroh Privat (Custom)</option>
+                      <option value="haji-khusus">Paket Haji (Khusus/Furoda)</option>
+                      <option value="tabungan">Tabungan Umroh</option>
                       <option value="badal-umroh">Badal Umroh</option>
                       <option value="wisata-halal">Wisata Halal</option>
                       <option value="visa-tiket-la">Visa, Tiket &amp; LA</option>
@@ -1935,7 +2012,8 @@ export const AdminPackagesCMS: React.FC = () => {
               </p>
             </div>
 
-            <form onSubmit={handleSaveDocsModal} className="space-y-5">
+            <form noValidate onSubmit={handleSaveDocsModal} className="space-y-5">
+              {docsFormError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">{docsFormError}</p>}
               {/* 1. Flyer / Brosur Promosi */}
               <div className="p-4 rounded-2xl bg-gray-50 border border-gray-200 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">

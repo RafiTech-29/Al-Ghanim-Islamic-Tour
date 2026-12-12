@@ -962,7 +962,7 @@ export const DETAILED_SCHEDULES: PackageScheduleItem[] = [
     category: 'tabungan',
     title: 'Program Tabungan Umroh Barakah (Akad Syariah)',
     badge: { text: 'Kemudahan Ibadah', variant: 'saving' },
-    image: '',
+    image: PACKAGES_DATA.find((packageItem) => packageItem.id === 'tabungan')?.bgPattern || keluargaMakkahImg,
     imageAlt: 'Tabungan Umroh Al-Ghanim',
     departureDate: 'Target Berangkat Fleksibel (2026 / 2027)',
     duration: 'Pilihan Masa Nabung: 6, 12, 24, 36 Bulan',
@@ -1521,6 +1521,7 @@ export const OFFICES_DATA = {
     type: 'Kantor Cabang',
     title: 'Kantor Cabang Bandung',
     address: 'Jl. Terusan Buahbatu No. 275C Kujangsari, Kec. Bandung Kidul, Kota Bandung, Jawa Barat 40287',
+    mapsUrl: 'https://www.google.com/maps/search/?api=1&query=Jl.+Terusan+Buahbatu+No.+275C+Kujangsari,+Kec.+Bandung+Kidul,+Kota+Bandung,+Jawa+Barat+40287',
     phone: '+62 813-1670-218',
     waLink: 'https://wa.me/628131670218?text=Halo%20Sales%20Admin%20Cabang%20Bandung%20Al-Ghanim,%20saya%20ingin%20konsultasi%20paket%20umroh',
     hours: 'Senin – Jumat: 09.00 – 16.00 WIB, Sabtu: 09.00 – 14.00 WIB'
@@ -1815,35 +1816,73 @@ export const INITIAL_PARTNER_REGISTRATIONS: PartnerRegistrationItem[] = [
   }
 ];
 
-export function calculatePartnerCommissions(partner: PartnerRegistrationItem) {
-  if (partner.binaanJamaah && partner.binaanJamaah.length > 0) {
-    let total = 0;
-    let paid = 0;
-    let pending = 0;
-    for (const b of partner.binaanJamaah) {
-      const commStr = (b as any).commissionAmount || (b as any).commission || '0';
-      const val = parseInt(commStr.replace(/[^0-9]/g, ''), 10) || 0;
-      total += val;
-      if (b.status === 'Lunas' || (b.status as string) === 'Selesai') {
-        paid += val;
-      } else {
-        pending += val;
-      }
-    }
-    const formatRp = (num: number) => `Rp ${num.toLocaleString('id-ID')}`;
-    return {
-      totalCommission: total > 0 ? formatRp(total) : (partner.totalCommission || 'Rp 0'),
-      paidCommission: paid > 0 ? formatRp(paid) : (partner.paidCommission || 'Rp 0'),
-      pendingCommission: pending > 0 ? formatRp(pending) : (partner.pendingCommission || 'Rp 0'),
-      totalJamaah: Math.max(partner.totalJamaah || 0, partner.binaanJamaah.length)
-    };
-  }
-  return {
-    totalCommission: partner.totalCommission || 'Rp 0',
-    paidCommission: partner.paidCommission || 'Rp 0',
-    pendingCommission: partner.pendingCommission || 'Rp 0',
-    totalJamaah: partner.totalJamaah || 0
+const parsePartnerCommission = (value?: string) =>
+  Number.parseInt(String(value || '').replace(/[^0-9]/g, ''), 10) || 0;
+
+const getBinaanCommission = (binaan: NonNullable<PartnerRegistrationItem['binaanJamaah']>[number]) =>
+  parsePartnerCommission(binaan.commissionAmount || binaan.commission);
+
+const getBinaanTotals = (binaan: NonNullable<PartnerRegistrationItem['binaanJamaah']> = []) =>
+  binaan.reduce((totals, item) => {
+    const amount = getBinaanCommission(item);
+    totals.total += amount;
+    if (item.status === 'Lunas' || item.status === 'Selesai') totals.paid += amount;
+    else totals.pending += amount;
+    return totals;
+  }, { total: 0, paid: 0, pending: 0 });
+
+const formatPartnerCommission = (amount: number) => `Rp ${amount.toLocaleString('id-ID')}`;
+
+export function recalculatePartnerWithBinaanChange(
+  partner: PartnerRegistrationItem,
+  previousBinaan: NonNullable<PartnerRegistrationItem['binaanJamaah']> = [],
+  nextBinaan: NonNullable<PartnerRegistrationItem['binaanJamaah']> = []
+) {
+  const previous = getBinaanTotals(previousBinaan);
+  const next = getBinaanTotals(nextBinaan);
+  const existing = {
+    total: parsePartnerCommission(partner.totalCommission) || previous.total,
+    paid: parsePartnerCommission(partner.paidCommission) || previous.paid,
+    pending: parsePartnerCommission(partner.pendingCommission) || previous.pending,
+    count: Math.max(partner.totalJamaah || 0, previousBinaan.length)
   };
+
+  return {
+    totalCommission: formatPartnerCommission(Math.max(0, existing.total + next.total - previous.total)),
+    paidCommission: formatPartnerCommission(Math.max(0, existing.paid + next.paid - previous.paid)),
+    pendingCommission: formatPartnerCommission(Math.max(0, existing.pending + next.pending - previous.pending)),
+    totalJamaah: Math.max(0, existing.count + nextBinaan.length - previousBinaan.length)
+  };
+}
+
+export function calculatePartnerCommissions(partner: PartnerRegistrationItem) {
+  const binaan = partner.binaanJamaah || [];
+  return recalculatePartnerWithBinaanChange(partner, binaan, binaan);
+}
+
+export function normalizeIndonesianWhatsapp(value: string): string | null {
+  const trimmed = value.trim();
+  const digits = trimmed.replace(/\D/g, '');
+  if (
+    !/^[+0-9\s().-]+$/.test(trimmed) ||
+    (trimmed.includes('+') && (
+      !trimmed.startsWith('+') ||
+      trimmed.indexOf('+') !== trimmed.lastIndexOf('+') ||
+      !digits.startsWith('62')
+    ))
+  ) return null;
+
+  if (!digits) return null;
+
+  const international = digits.startsWith('0')
+    ? `62${digits.slice(1)}`
+    : digits.startsWith('62')
+      ? digits
+      : null;
+
+  return international && international.length >= 11 && international.length <= 15
+    ? international
+    : null;
 }
 
 export const INITIAL_PROMO_BANNERS = [

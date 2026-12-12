@@ -59,7 +59,8 @@ import {
   RotateCcw
 } from 'lucide-react';
 import { JamaahProgressItem, InquiryItem, PartnerRegistrationItem, TestimonialItem } from '../types';
-import { DETAILED_SCHEDULES, calculatePartnerCommissions, INITIAL_JAMAAH_DATA } from '../data/packagesData';
+import { DETAILED_SCHEDULES, calculatePartnerCommissions, INITIAL_JAMAAH_DATA, recalculatePartnerWithBinaanChange } from '../data/packagesData';
+import { copyToClipboard } from '../utils/clipboard';
 
 const COMMON_REGIONS = [
   'Garut',
@@ -219,6 +220,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
   
   // Toast notifications
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toastType, setToastType] = useState<'success' | 'error'>('success');
 
   // Search Filter in Jamaah Tab
   const [jamaahSearch, setJamaahSearch] = useState('');
@@ -293,6 +295,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
     equipmentStatus: 'Dalam Proses Packing',
     notes: 'Pendaftaran baru via Kantor Garut.'
   });
+  const [addJamaahError, setAddJamaahError] = useState('');
+  const [editJamaahError, setEditJamaahError] = useState('');
+  const [addPartnerError, setAddPartnerError] = useState('');
+  const [jamaahFormError, setJamaahFormError] = useState('');
+  const [partnerFormError, setPartnerFormError] = useState('');
+  const [binaanFormError, setBinaanFormError] = useState('');
+  const [editingRoommatesInput, setEditingRoommatesInput] = useState('');
 
   // Modal: Edit Jamaah Form State
   const [isEditJamaahOpen, setIsEditJamaahOpen] = useState(false);
@@ -343,12 +352,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
   const [editingPartner, setEditingPartner] = useState<PartnerRegistrationItem | null>(null);
   const [newBinaanItem, setNewBinaanItem] = useState<{
     name: string;
+    phone: string;
     nij: string;
     packageName: string;
     status: 'DP Masuk' | 'Lunas' | 'Selesai';
     commission: string;
   }>({
     name: '',
+    phone: '',
     nij: '',
     packageName: 'Umroh Reguler Syawal 1448 H (9 Hari)',
     status: 'DP Masuk',
@@ -386,11 +397,41 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
     return `${prefix}-${rand}`;
   };
 
-  const showToast = (msg: string) => {
+  const showToast = (msg: string, type: 'success' | 'error' = msg.startsWith('Gagal') ? 'error' : 'success') => {
     setToastMessage(msg);
+    setToastType(type);
     setTimeout(() => {
       setToastMessage(null);
     }, 3500);
+  };
+
+  const handleLogout = () => {
+    setIsAuthenticated(false);
+    setActiveAdminTab('jamaah');
+    setPasswordInput('');
+    setShowPassword(false);
+    setAuthError('');
+    setIsChangePasswordOpen(false);
+    setChangePwError('');
+    setShowChangePwFields(false);
+    setIsSavingPassword(false);
+    setChangePwForm((previous) => ({
+      currentPassword: '',
+      newPassword: '',
+      confirmPassword: '',
+      adminName: previous.adminName,
+      adminPhone: previous.adminPhone
+    }));
+    setToastMessage(null);
+  };
+
+  const copyText = async (text: string, successMessage: string) => {
+    const copied = await copyToClipboard(text);
+    showToast(
+      copied ? successMessage : 'Gagal menyalin ke clipboard. Silakan salin secara manual.',
+      copied ? 'success' : 'error'
+    );
+    return copied;
   };
 
   // Subscribe to Realtime Firestore collections & Admin Auth
@@ -422,12 +463,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
     const input = passwordInput.trim();
-    const validPasswords = [
-      ...(adminAuth?.customPassword ? [adminAuth.customPassword] : []),
-      ...DEFAULT_ADMIN_PASSWORDS
-    ];
+    const isDefaultPassword = DEFAULT_ADMIN_PASSWORDS.includes(input);
+    const isValidPassword = adminAuth?.customPassword
+      ? input === adminAuth.customPassword && !isDefaultPassword
+      : isDefaultPassword;
 
-    if (validPasswords.includes(input)) {
+    if (isValidPassword) {
       setIsAuthenticated(true);
       setAuthError('');
       showToast('✓ Berhasil masuk ke Back Office ALGHANIM');
@@ -440,18 +481,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
     e.preventDefault();
     setChangePwError('');
 
-    const validCurrent = [
-      ...(adminAuth?.customPassword ? [adminAuth.customPassword] : []),
-      ...DEFAULT_ADMIN_PASSWORDS
-    ];
+    const currentPassword = changePwForm.currentPassword.trim();
+    const isDefaultPassword = DEFAULT_ADMIN_PASSWORDS.includes(currentPassword);
+    const isValidCurrentPassword = adminAuth?.customPassword
+      ? currentPassword === adminAuth.customPassword && !isDefaultPassword
+      : isDefaultPassword;
 
-    if (!validCurrent.includes(changePwForm.currentPassword.trim())) {
+    if (!isValidCurrentPassword) {
       setChangePwError('Kata sandi saat ini tidak sesuai!');
       return;
     }
 
     if (!changePwForm.newPassword || changePwForm.newPassword.length < 6) {
       setChangePwError('Kata sandi baru minimal 6 karakter!');
+      return;
+    }
+
+    if (DEFAULT_ADMIN_PASSWORDS.includes(changePwForm.newPassword.trim())) {
+      setChangePwError('Kata sandi baru tidak boleh menggunakan sandi bawaan/default.');
       return;
     }
 
@@ -514,22 +561,47 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
   // CREATE: Add Jamaah
   const handleAddJamaah = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newJamaah.fullName || !newJamaah.ktp) return;
+    const fullName = (newJamaah.fullName || '').trim();
+    const ktp = (newJamaah.ktp || '').trim();
+    const phoneDigits = (newJamaah.phone || '').replace(/\D/g, '');
+    const packageNameClean = (newJamaah.packageName || '').trim();
+    if (!fullName) {
+      setAddJamaahError('Nama lengkap jamaah wajib diisi.');
+      return;
+    }
+    if (!/^\d{16}$/.test(ktp)) {
+      setAddJamaahError('Nomor KTP harus terdiri dari 16 digit angka.');
+      return;
+    }
+    if (phoneDigits.length < 9) {
+      setAddJamaahError('Nomor WhatsApp jamaah wajib diisi dengan minimal 9 digit.');
+      return;
+    }
+    if (!packageNameClean) {
+      setJamaahFormError('Pilihan paket ibadah wajib ditentukan.');
+      return;
+    }
+    setJamaahFormError('');
+    setAddJamaahError('');
 
     try {
       const itemToSave: Omit<JamaahProgressItem, 'id'> = {
         nij: newJamaah.nij || `AG-${Math.floor(1000 + Math.random() * 9000)}`,
-        ktp: newJamaah.ktp || '',
-        fullName: newJamaah.fullName || '',
+        ktp,
+        fullName,
         phone: newJamaah.phone || '',
         birthDate: newJamaah.birthDate || '1990-01-01',
-        packageName: newJamaah.packageName || 'Umroh Reguler',
+        packageName: packageNameClean,
         departureDate: newJamaah.departureDate || '24 April 2027',
         duration: newJamaah.duration || '9 Hari',
         airline: newJamaah.airline || 'Saudia Airlines',
         flightNumber: newJamaah.flightNumber || 'SV-819 Direct CGK-JED',
         hotelMakkah: newJamaah.hotelMakkah || 'Maysan Al - Maqom (Bintang 4)',
         hotelMadinah: newJamaah.hotelMadinah || 'Dallah Taibah Madinah (Bintang 4)',
+        roomType: newJamaah.roomType || 'QUAD (Sekamar Ber-4)',
+        roomMakkahNumber: newJamaah.roomMakkahNumber || '',
+        roomMadinahNumber: newJamaah.roomMadinahNumber || '',
+        roommates: newJamaah.roommates || [],
         paymentStatus: (newJamaah.paymentStatus as any) || 'Menunggu Pelunasan',
         dpAmount: newJamaah.dpAmount || 'Rp 10.000.000',
         totalAmount: newJamaah.totalAmount || 'Rp 31.500.000',
@@ -564,6 +636,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
         flightNumber: 'SV-819 Direct CGK-JED',
         hotelMakkah: 'Maysan Al - Maqom (Bintang 4)',
         hotelMadinah: 'Dallah Taibah Madinah (Bintang 4)',
+        roomType: 'QUAD (Sekamar Ber-4)',
+        roomMakkahNumber: '',
+        roomMadinahNumber: '',
+        roommates: [],
         paymentStatus: 'Menunggu Pelunasan',
         dpAmount: 'Rp 10.000.000',
         totalAmount: 'Rp 31.500.000',
@@ -580,7 +656,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
       });
     } catch (err) {
       console.error('Error adding jamaah:', err);
-      showToast('Gagal menambahkan data jamaah');
+      showToast('Gagal menyimpan data jamaah ke Firestore. Data belum ditambahkan; silakan coba lagi.', 'error');
     }
   };
 
@@ -588,12 +664,42 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
   const handleSaveEditJamaah = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingJamaah) return;
+    const fullName = editingJamaah.fullName.trim();
+    const ktp = editingJamaah.ktp.trim();
+    const packageNameClean = (editingJamaah.packageName || '').trim();
+    const isConvertedInquiry = Boolean(editingJamaah.isConvertedFromInquiry || editingJamaah.notes?.includes('Hasil Konversi'));
+    if (!fullName) {
+      setEditJamaahError('Nama lengkap jamaah wajib diisi.');
+      return;
+    }
+    if (!/^\d{16}$/.test(ktp) && !(ktp === '-' && isConvertedInquiry)) {
+      setEditJamaahError('Nomor KTP harus terdiri dari 16 digit angka.');
+      return;
+    }
+    if (editingJamaah.phone.replace(/\D/g, '').length < 9) {
+      setEditJamaahError('Nomor WhatsApp harus berisi minimal 9 digit.');
+      return;
+    }
+    if (!packageNameClean) {
+      setJamaahFormError('Pilihan paket ibadah wajib ditentukan.');
+      return;
+    }
+    setJamaahFormError('');
+    setEditJamaahError('');
 
     try {
-      await updateJamaahInFirestore(editingJamaah.id, editingJamaah);
+      const updatedJamaah = {
+        ...editingJamaah,
+        fullName,
+        ktp,
+        packageName: packageNameClean,
+        roommates: editingRoommatesInput.split(/[,\n]/).map((name) => name.trim()).filter(Boolean)
+      };
+      await updateJamaahInFirestore(editingJamaah.id, updatedJamaah);
       setIsEditJamaahOpen(false);
       setEditingJamaah(null);
-      showToast(`Data jamaah "${editingJamaah.fullName}" berhasil diperbarui!`);
+      setEditingRoommatesInput('');
+      showToast(`Data jamaah "${fullName}" berhasil diperbarui!`);
     } catch (err) {
       console.error('Error updating jamaah:', err);
       showToast('Gagal memperbarui data jamaah');
@@ -866,15 +972,35 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
   // CREATE: Add Manual Partner with Custom / Generated Partner Code
   const handleAddPartner = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newPartner.name || !newPartner.phone) return;
+    if (!newPartner.name.trim()) {
+      setAddPartnerError('Nama calon mitra wajib diisi.');
+      return;
+    }
+    if (newPartner.phone.replace(/\D/g, '').length < 9) {
+      setAddPartnerError('Nomor WhatsApp mitra wajib berisi minimal 9 digit.');
+      return;
+    }
+    if (!newPartner.city.trim()) {
+      setAddPartnerError('Domisili atau kota mitra wajib diisi.');
+      return;
+    }
+    const finalCode = (newPartner.partnerCode || '').trim().toUpperCase();
+    if (!finalCode) {
+      setPartnerFormError('Kode akses portal mitra wajib diisi.');
+      return;
+    }
+    if (partnersList.some((partner) => (partner.partnerCode || '').trim().toUpperCase() === finalCode)) {
+      setPartnerFormError('Kode akses portal mitra sudah terdaftar. Gunakan kode yang berbeda.');
+      return;
+    }
+    setPartnerFormError('');
+    setAddPartnerError('');
 
     try {
-      const finalCode = (newPartner.partnerCode && newPartner.partnerCode.trim()) || generatePartnerCode(newPartner.tier);
-
       await addPartnerRegistrationToFirestore({
         name: newPartner.name.trim(),
         phone: newPartner.phone.trim(),
-        city: newPartner.city.trim() || 'Garut',
+        city: newPartner.city.trim(),
         tier: newPartner.tier,
         partnerCode: finalCode,
         experience: newPartner.experience.trim() || 'Mitra resmi terverifikasi ALGHANIM.',
@@ -901,12 +1027,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
       showToast(`✓ Mitra ${newPartner.name} berhasil ditambahkan dengan Kode Akses: ${finalCode}!`);
     } catch (err) {
       console.error('Error adding partner:', err);
-      showToast('Gagal menambahkan pendaftaran mitra');
+      showToast('Gagal menyimpan pendaftaran mitra ke Firestore. Data belum ditambahkan; silakan coba lagi.', 'error');
     }
   };
 
   // EDIT PARTNER & BINAAN HANDLERS
   const handleOpenEditPartner = (p: PartnerRegistrationItem) => {
+    setPartnerFormError('');
     const comms = calculatePartnerCommissions(p);
     setEditingPartner({
       ...p,
@@ -922,9 +1049,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
   const handleSaveEditPartner = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingPartner) return;
+    const partnerCodeClean = (editingPartner.partnerCode || '').trim().toUpperCase();
+    if (!partnerCodeClean) {
+      setPartnerFormError('Kode akses portal mitra wajib diisi.');
+      return;
+    }
+    if (partnersList.some((partner) =>
+      partner.id !== editingPartner.id &&
+      (partner.partnerCode || '').trim().toUpperCase() === partnerCodeClean
+    )) {
+      setPartnerFormError('Kode akses portal mitra sudah terdaftar. Gunakan kode yang berbeda.');
+      return;
+    }
+    setPartnerFormError('');
 
     const payload: Partial<PartnerRegistrationItem> = {
       ...editingPartner,
+      partnerCode: partnerCodeClean,
       totalJamaah: typeof editingPartner.totalJamaah === 'number' 
         ? editingPartner.totalJamaah 
         : parseInt(String(editingPartner.totalJamaah || '0'), 10) || 0,
@@ -940,30 +1081,35 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
       showToast(`✓ Data kemitraan & jamaah binaan "${editingPartner.name}" berhasil diperbarui!`);
     } catch (err) {
       console.error('Error updating partner:', err);
-      showToast('Gagal memperbarui data mitra');
+      showToast('Gagal menyimpan perubahan mitra dan data binaan ke Firestore. Data belum diperbarui; silakan coba lagi.', 'error');
     }
   };
 
   const handleAddBinaanToPartner = () => {
-    if (!editingPartner || !newBinaanItem.name) {
-      showToast('Mohon masukkan nama jamaah binaan');
+    if (!editingPartner || !newBinaanItem.name.trim()) {
+      setBinaanFormError('Nama jamaah binaan wajib diisi.');
       return;
     }
+    if (newBinaanItem.phone.replace(/\D/g, '').length < 9) {
+      setBinaanFormError('Nomor WhatsApp jamaah binaan wajib berisi minimal 9 digit.');
+      return;
+    }
+    setBinaanFormError('');
     const dateStr = new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
     const newEntry = {
       id: `bin-${Date.now()}`,
       name: newBinaanItem.name.trim(),
+      phone: newBinaanItem.phone.trim(),
       nij: newBinaanItem.nij.trim() || `AG-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
       packageName: newBinaanItem.packageName.trim(),
       status: newBinaanItem.status,
-      commission: newBinaanItem.commission.trim() || 'Rp 1.500.000',
-      date: dateStr
+      commissionAmount: newBinaanItem.commission.trim() || 'Rp 1.500.000',
+      registeredDate: dateStr
     };
 
     const currentList = editingPartner.binaanJamaah || [];
     const updatedList = [newEntry, ...currentList];
-    const dummy = { ...editingPartner, binaanJamaah: updatedList };
-    const comms = calculatePartnerCommissions(dummy);
+    const comms = recalculatePartnerWithBinaanChange(editingPartner, currentList, updatedList);
 
     setEditingPartner({
       ...editingPartner,
@@ -976,6 +1122,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
 
     setNewBinaanItem({
       name: '',
+      phone: '',
       nij: '',
       packageName: 'Umroh Reguler Syawal 1448 H (9 Hari)',
       status: 'DP Masuk',
@@ -987,8 +1134,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
   const handleRemoveBinaanFromPartner = (binaanId: string) => {
     if (!editingPartner) return;
     const updatedList = (editingPartner.binaanJamaah || []).filter(b => b.id !== binaanId);
-    const dummy = { ...editingPartner, binaanJamaah: updatedList };
-    const comms = calculatePartnerCommissions(dummy);
+    const comms = recalculatePartnerWithBinaanChange(editingPartner, editingPartner.binaanJamaah || [], updatedList);
 
     setEditingPartner({
       ...editingPartner,
@@ -1131,11 +1277,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
     }
   };
 
-  const handleCopyPhone = (id: string, phone: string) => {
-    navigator.clipboard.writeText(phone);
-    setCopiedPhoneId(id);
-    setTimeout(() => setCopiedPhoneId(null), 2000);
-    showToast(`Nomor WA ${phone} berhasil disalin!`);
+  const handleCopyPhone = async (id: string, phone: string) => {
+    if (await copyText(phone, `Nomor WA ${phone} berhasil disalin!`)) {
+      setCopiedPhoneId(id);
+      setTimeout(() => setCopiedPhoneId(null), 2000);
+    }
   };
 
   const cleanInquiryMessage = (msg: string) => {
@@ -1321,6 +1467,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
   const activePartnersCount = partnersList.filter((partner) => !partner.isArchived).length;
   const pendingPartnersCount = partnersList.filter(p => !p.isArchived && ((p.status || 'Menunggu Verifikasi') === 'Menunggu Verifikasi' || (p.status as string) === 'Pending')).length;
 
+  useEffect(() => {
+    document.getElementById('admin-main-scroll')?.scrollTo({ top: 0 });
+  }, [activeAdminTab]);
+
   const filteredPartners = partnersList.filter(p => {
     const q = partnerSearch.toLowerCase().trim();
     const matchesSearch = !q || (
@@ -1477,7 +1627,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
                 </p>
                 <p className="text-gray-400">
                   {adminAuth?.customPassword ? (
-                    <span>Gunakan kata sandi kustom yang telah diatur oleh admin resmi (atau sandi master).</span>
+                    <span>Gunakan kata sandi kustom yang telah diatur oleh admin resmi.</span>
                   ) : (
                     <span>Kata sandi bawaan awal: <code className="text-[#C5A059] font-bold">alghanim2026</code> atau <code className="text-[#C5A059] font-bold">garut525</code></span>
                   )}
@@ -1521,8 +1671,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
       
       {/* Toast Notification Alert */}
       {toastMessage && (
-        <div className="fixed top-5 right-5 z-50 flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-[#1A1A1A] text-white shadow-2xl border border-gray-700 text-xs animate-bounce">
-          <CheckCircle className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+        <div className={`fixed top-5 right-5 z-50 flex items-center gap-2.5 px-4 py-3 rounded-2xl text-white shadow-2xl border text-xs animate-bounce ${toastType === 'error' ? 'bg-rose-900 border-rose-700' : 'bg-[#1A1A1A] border-gray-700'}`}>
+          <CheckCircle className={`w-4 h-4 flex-shrink-0 ${toastType === 'error' ? 'text-rose-300' : 'text-emerald-400'}`} />
           <span className="font-medium">{toastMessage}</span>
         </div>
       )}
@@ -1785,7 +1935,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
           </div>
 
           <button
-            onClick={() => setIsAuthenticated(false)}
+            onClick={handleLogout}
             className="w-full py-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/20 text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
             title="Keluar dari sesi admin"
           >
@@ -1798,7 +1948,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
       {/* =========================================================================
           2. KONTEN UTAMA (HEADER ATAS + METRIC CARDS + TABEL & WIDGET)
       ========================================================================== */}
-      <div className="flex-1 flex flex-col min-w-0 h-screen overflow-y-auto overflow-x-hidden">
+      <div id="admin-main-scroll" className="flex-1 flex flex-col min-w-0 h-screen overflow-y-auto overflow-x-hidden">
         
         {/* HEADER ATAS (TOP BAR) - Sticky top-0 mengikuti scroll admin */}
         <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-gray-200 px-4 sm:px-6 lg:px-8 py-3.5 flex items-center justify-between gap-4 shadow-sm flex-shrink-0">
@@ -1823,6 +1973,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
                   {activeAdminTab === 'packages' && 'CMS Paket Umroh & Haji'}
                   {activeAdminTab === 'banners' && 'CMS Banner Promo'}
                   {activeAdminTab === 'galeri' && 'CMS Galeri & Dokumentasi'}
+                  {activeAdminTab === 'testimonials' && 'CMS Testimoni'}
                   {activeAdminTab === 'guide' && 'Buku Panduan (SOP)'}
                 </span>
               </div>
@@ -1833,6 +1984,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
                 {activeAdminTab === 'packages' && 'Kelola Katalog Paket Umroh & Haji'}
                 {activeAdminTab === 'banners' && 'Kelola Banner & Flyer Promo'}
                 {activeAdminTab === 'galeri' && 'Kelola Foto & Galeri Keberangkatan'}
+                {activeAdminTab === 'testimonials' && 'Kelola Testimoni Jamaah'}
                 {activeAdminTab === 'guide' && 'Buku Panduan Penggunaan Sistem Admin'}
               </h1>
             </div>
@@ -2143,6 +2295,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
               Galeri
             </button>
             <button
+              onClick={() => setActiveAdminTab('testimonials')}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer ${
+                activeAdminTab === 'testimonials' ? 'bg-[#A67C52] text-white' : 'bg-white border border-gray-200 text-gray-700'
+              }`}
+            >
+              Testimoni ({testimonialsList.length})
+            </button>
+            <button
               onClick={() => setActiveAdminTab('guide')}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer ${
                 activeAdminTab === 'guide' ? 'bg-[#A67C52] text-white' : 'bg-white border border-gray-200 text-gray-700'
@@ -2183,7 +2343,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
 
                 {/* Tombol Primary: Tambah Jamaah */}
                 <button
-                  onClick={() => setIsAddJamaahOpen(true)}
+                  onClick={() => { setAddJamaahError(''); setJamaahFormError(''); setIsAddJamaahOpen(true); }}
                   className="px-4 py-2.5 rounded-xl bg-[#A67C52] hover:bg-[#8E653E] text-white text-xs font-bold uppercase tracking-wider flex items-center gap-2 transition-all shadow-md hover:shadow-lg cursor-pointer whitespace-nowrap"
                 >
                   <Plus className="w-4 h-4" />
@@ -2309,6 +2469,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
 
           <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-2xl bg-[#FAF8F5] border border-stone-200">
             <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Filter jenis pesan"
+                value={inquiryTypeFilter}
+                onChange={(e) => setInquiryTypeFilter(e.target.value)}
+                className="px-3 py-1.5 rounded-xl border border-gray-200 bg-white text-xs text-gray-700"
+              >
+                <option value="all">Semua jenis</option>
+                {[...new Set(inquiriesList.map((inquiry) => inquiry.type).filter(Boolean))].map((type) => (
+                  <option key={type} value={type}>{type}</option>
+                ))}
+              </select>
               <button
                 type="button"
                 onClick={handleSelectAllJamaah}
@@ -2364,7 +2535,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
               </p>
               <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
                 <button
-                  onClick={() => setIsAddJamaahOpen(true)}
+                  onClick={() => { setAddJamaahError(''); setJamaahFormError(''); setIsAddJamaahOpen(true); }}
                   className="px-4 py-2 rounded-xl bg-[#A67C52] hover:bg-[#8E653E] text-white text-xs font-bold uppercase tracking-wider cursor-pointer"
                 >
                   + Tambah Jamaah Baru
@@ -2432,10 +2603,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
                           <span>NIJ: {jamaah.nij}</span>
                           <button
                             type="button"
-                            onClick={() => {
-                              navigator.clipboard.writeText(jamaah.nij);
-                              showToast(`NIJ ${jamaah.nij} disalin!`);
-                            }}
+                            onClick={() => void copyText(jamaah.nij, `NIJ ${jamaah.nij} disalin!`)}
                             className="text-gray-400 hover:text-[#A67C52] transition-colors p-0.5"
                             title="Salin NIJ"
                           >
@@ -2501,6 +2669,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
                         type="button"
                         onClick={() => {
                           setEditingJamaah(jamaah);
+                          setJamaahFormError('');
+                          setEditingRoommatesInput(Array.isArray(jamaah.roommates) ? jamaah.roommates.join(', ') : (jamaah.roommates || ''));
+                          setEditJamaahError('');
                           setIsEditJamaahOpen(true);
                         }}
                         className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[10px] whitespace-nowrap cursor-pointer transition-colors shadow-xs"
@@ -2634,6 +2805,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
                       type="button"
                       onClick={() => {
                         setEditingJamaah(jamaah);
+                        setJamaahFormError('');
+                        setEditingRoommatesInput(Array.isArray(jamaah.roommates) ? jamaah.roommates.join(', ') : (jamaah.roommates || ''));
+                        setEditJamaahError('');
                         setIsEditJamaahOpen(true);
                       }}
                       className="p-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 transition-colors cursor-pointer"
@@ -2717,7 +2891,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
                 </button>
 
                 <button
-                  onClick={() => { setInquiryStatusFilter('Baru'); setInquiryTypeFilter('all'); }}
+                  onClick={() => setInquiryStatusFilter('Baru')}
                   className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
                     inquiryStatusFilter === 'Baru'
                       ? 'bg-amber-600 text-white shadow-xs'
@@ -2730,7 +2904,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
 
 
                 <button
-                  onClick={() => { setInquiryStatusFilter('Dihubungi'); setInquiryTypeFilter('all'); }}
+                  onClick={() => setInquiryStatusFilter('Dihubungi')}
                   className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                     inquiryStatusFilter === 'Dihubungi'
                       ? 'bg-sky-700 text-white shadow-xs'
@@ -2741,7 +2915,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
                 </button>
 
                 <button
-                  onClick={() => { setInquiryStatusFilter('Selesai'); setInquiryTypeFilter('all'); }}
+                  onClick={() => setInquiryStatusFilter('Selesai')}
                   className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                     inquiryStatusFilter === 'Selesai'
                       ? 'bg-emerald-700 text-white shadow-xs'
@@ -3221,7 +3395,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
               </div>
 
               <button
-                onClick={() => setIsAddPartnerOpen(true)}
+                onClick={() => { setAddPartnerError(''); setPartnerFormError(''); setIsAddPartnerOpen(true); }}
                 className="px-4 py-2 rounded-xl bg-[#A67C52] hover:bg-[#8E653E] text-white text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all shadow-sm cursor-pointer whitespace-nowrap"
               >
                 <Plus className="w-4 h-4" />
@@ -3400,10 +3574,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
                             <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-stone-100 border border-stone-300 font-mono font-bold text-xs text-[#1A1A1A]">
                               <span>{p.partnerCode}</span>
                               <button
-                                onClick={() => {
-                                  navigator.clipboard.writeText(p.partnerCode!);
-                                  showToast(`✓ Kode ${p.partnerCode} disalin!`);
-                                }}
+                                onClick={() => void copyText(p.partnerCode!, `✓ Kode ${p.partnerCode} disalin!`)}
                                 className="text-gray-400 hover:text-[#A67C52] cursor-pointer"
                                 title="Salin Kode Mitra"
                               >
@@ -3611,7 +3782,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
               </button>
             </div>
 
-            <form onSubmit={handleAddJamaah} className="space-y-4 text-xs">
+            <form noValidate onSubmit={handleAddJamaah} className="space-y-4 text-xs">
+              {addJamaahError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-rose-700">{addJamaahError}</p>}
+              {jamaahFormError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-rose-700">{jamaahFormError}</p>}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="font-bold text-[#1A1A1A] block mb-1">Nama Lengkap Jamaah *</label>
@@ -3620,7 +3793,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
                     required
                     placeholder="Contoh: H. Suparman"
                     value={newJamaah.fullName}
-                    onChange={(e) => setNewJamaah({ ...newJamaah, fullName: e.target.value })}
+                    onChange={(e) => { setAddJamaahError(''); setNewJamaah({ ...newJamaah, fullName: e.target.value }); }}
                     className="w-full bg-[#F5F5F5] border border-gray-200 rounded-xl px-3.5 py-2 text-[#1A1A1A] outline-none focus:border-[#A67C52]"
                   />
                 </div>
@@ -3632,7 +3805,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
                     required
                     placeholder="320501xxxxxx"
                     value={newJamaah.ktp}
-                    onChange={(e) => setNewJamaah({ ...newJamaah, ktp: e.target.value })}
+                    onChange={(e) => { setAddJamaahError(''); setNewJamaah({ ...newJamaah, ktp: e.target.value }); }}
                     className="w-full bg-[#F5F5F5] border border-gray-200 rounded-xl px-3.5 py-2 text-[#1A1A1A] outline-none focus:border-[#A67C52]"
                   />
                 </div>
@@ -3646,7 +3819,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
                     required
                     placeholder="0812xxxxxxx"
                     value={newJamaah.phone}
-                    onChange={(e) => setNewJamaah({ ...newJamaah, phone: e.target.value })}
+                    onChange={(e) => { setAddJamaahError(''); setNewJamaah({ ...newJamaah, phone: e.target.value }); }}
                     className="w-full bg-[#F5F5F5] border border-gray-200 rounded-xl px-3.5 py-2 text-[#1A1A1A] outline-none focus:border-[#A67C52]"
                   />
                 </div>
@@ -3666,7 +3839,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
                 <label className="font-bold text-[#1A1A1A] block mb-1">Pilihan Paket Ibadah *</label>
                 <PackageCategorySelector
                   value={newJamaah.packageName || ''}
-                  onChange={(selectedPkg) => setNewJamaah({ ...newJamaah, packageName: selectedPkg })}
+                  onChange={(selectedPkg) => { setJamaahFormError(''); setNewJamaah({ ...newJamaah, packageName: selectedPkg }); }}
                   onAutoSetPrice={(price) => setNewJamaah((prev) => ({ ...prev, totalAmount: price }))}
                 />
               </div>
@@ -3702,6 +3875,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
                   <span className="text-[10px] text-emerald-700 font-semibold bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
                     ✨ Jarak Otomatis Terhitung di Portal
                   </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="font-bold text-[#1A1A1A] block mb-1">Tipe Kamar</label>
+                    <select
+                      value={newJamaah.roomType || 'QUAD (Sekamar Ber-4)'}
+                      onChange={(e) => setNewJamaah({ ...newJamaah, roomType: e.target.value })}
+                      className="w-full bg-white border border-gray-200 rounded-xl px-3 py-1.5 text-xs text-[#1A1A1A] outline-none focus:border-[#A67C52]"
+                    >
+                      <option value="QUAD (Sekamar Ber-4)">QUAD (Sekamar Ber-4)</option>
+                      <option value="TRIPLE (Sekamar Ber-3)">TRIPLE (Sekamar Ber-3)</option>
+                      <option value="DOUBLE (Sekamar Ber-2)">DOUBLE (Sekamar Ber-2)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="font-bold text-[#1A1A1A] block mb-1">Teman Sekamar (pisahkan dengan koma)</label>
+                    <input
+                      type="text"
+                      value={(newJamaah.roommates || []).join(', ')}
+                      onChange={(e) => setNewJamaah({
+                        ...newJamaah,
+                        roommates: e.target.value.split(',').map((name) => name.trim()).filter(Boolean)
+                      })}
+                      className="w-full bg-white border border-gray-200 rounded-xl px-3 py-1.5 text-xs text-[#1A1A1A] outline-none focus:border-[#A67C52]"
+                    />
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -3881,10 +4081,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    navigator.clipboard.writeText(savedJamaahSuccess.nij);
-                    showToast(`NIJ ${savedJamaahSuccess.nij} berhasil disalin!`);
-                  }}
+                  onClick={() => void copyText(savedJamaahSuccess.nij, `NIJ ${savedJamaahSuccess.nij} berhasil disalin!`)}
                   className="px-3 py-2 bg-[#A67C52]/10 hover:bg-[#A67C52] text-[#A67C52] hover:text-white rounded-lg text-xs font-bold transition-colors inline-flex items-center gap-1.5 cursor-pointer"
                   title="Salin Nomor NIJ"
                 >
@@ -3970,8 +4167,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
                   type="button"
                   onClick={() => {
                     const msg = getJamaahRegistrationWAMessage(savedJamaahSuccess);
-                    navigator.clipboard.writeText(msg);
-                    showToast('Format pesan WhatsApp berhasil disalin ke clipboard!');
+                    void copyText(msg, 'Format pesan WhatsApp berhasil disalin ke clipboard!');
                   }}
                   className="w-full py-2 px-3 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer border border-gray-200"
                 >
@@ -4044,7 +4240,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
               </button>
             </div>
 
-            <form onSubmit={handleSaveEditJamaah} className="space-y-4 text-xs">
+            <form noValidate onSubmit={handleSaveEditJamaah} className="space-y-4 text-xs">
+              {editJamaahError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-rose-700">{editJamaahError}</p>}
+              {jamaahFormError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-rose-700">{jamaahFormError}</p>}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="font-bold text-[#1A1A1A] block mb-1">Nama Lengkap Jamaah *</label>
@@ -4052,7 +4250,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
                     type="text"
                     required
                     value={editingJamaah.fullName}
-                    onChange={(e) => setEditingJamaah({ ...editingJamaah, fullName: e.target.value })}
+                    onChange={(e) => { setEditJamaahError(''); setEditingJamaah({ ...editingJamaah, fullName: e.target.value }); }}
                     className="w-full bg-[#F5F5F5] border border-gray-200 rounded-xl px-3.5 py-2 text-[#1A1A1A] outline-none focus:border-[#A67C52]"
                   />
                 </div>
@@ -4063,7 +4261,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
                     type="text"
                     required
                     value={editingJamaah.ktp}
-                    onChange={(e) => setEditingJamaah({ ...editingJamaah, ktp: e.target.value })}
+                    onChange={(e) => { setEditJamaahError(''); setEditingJamaah({ ...editingJamaah, ktp: e.target.value }); }}
                     className="w-full bg-[#F5F5F5] border border-gray-200 rounded-xl px-3.5 py-2 text-[#1A1A1A] outline-none focus:border-[#A67C52]"
                   />
                 </div>
@@ -4076,24 +4274,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
                     type="tel"
                     required
                     value={editingJamaah.phone}
-                    onChange={(e) => setEditingJamaah({ ...editingJamaah, phone: e.target.value })}
+                    onChange={(e) => { setEditJamaahError(''); setEditingJamaah({ ...editingJamaah, phone: e.target.value }); }}
                     className="w-full bg-[#F5F5F5] border border-gray-200 rounded-xl px-3.5 py-2 text-[#1A1A1A] outline-none focus:border-[#A67C52]"
                   />
                 </div>
 
                 <div>
                   <label className="font-bold text-[#1A1A1A] block mb-1">Paket Ibadah Terdaftar</label>
-                  <div className="w-full bg-[#F5F5F5] border border-gray-200 rounded-xl px-3.5 py-2.5 text-[#1A1A1A] flex items-center justify-between">
-                    <div className="flex items-center gap-2 min-w-0 pr-2">
-                      <span className="w-2 h-2 rounded-full bg-[#A67C52] flex-shrink-0" />
-                      <span className="font-semibold text-xs text-gray-800 truncate" title={editingJamaah.packageName}>
-                        {editingJamaah.packageName || 'Paket Belum Ditentukan'}
-                      </span>
-                    </div>
-                    <span className="text-[10px] text-gray-500 bg-gray-200/80 px-2 py-0.5 rounded-md flex-shrink-0 font-medium">
-                      Sesuai Pendaftaran
-                    </span>
-                  </div>
+                  <PackageCategorySelector
+                    value={editingJamaah.packageName || ''}
+                    onChange={(packageName) => { setJamaahFormError(''); setEditingJamaah({ ...editingJamaah, packageName }); }}
+                    onSelectFullPackage={(pkg) => setEditingJamaah({
+                      ...editingJamaah,
+                      packageName: pkg.name,
+                      departureDate: pkg.departureDate || editingJamaah.departureDate,
+                      duration: pkg.duration || editingJamaah.duration,
+                      airline: pkg.airline || editingJamaah.airline,
+                      hotelMakkah: pkg.hotelMakkah || editingJamaah.hotelMakkah,
+                      hotelMadinah: pkg.hotelMadinah || editingJamaah.hotelMadinah
+                    })}
+                  />
                 </div>
               </div>
 
@@ -4326,12 +4526,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
                   <input
                     type="text"
                     placeholder="Cth: H. Dedi Suhendar, H. Ahmad Fauzi, H. Ridwan"
-                    value={Array.isArray(editingJamaah.roommates) ? editingJamaah.roommates.join(', ') : (editingJamaah.roommates || '')}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      const arr = val.split(',').map(s => s.trim()).filter(Boolean);
-                      setEditingJamaah({ ...editingJamaah, roommates: arr });
-                    }}
+                    value={editingRoommatesInput}
+                    onChange={(e) => setEditingRoommatesInput(e.target.value)}
                     className="w-full bg-[#F5F5F5] border border-gray-200 rounded-xl px-3.5 py-2 text-xs text-[#1A1A1A] outline-none focus:border-[#A67C52]"
                   />
                   <p className="text-[10px] text-gray-400 mt-1">Nama rekan sekamar akan langsung tampil di portal transparansi jamaah.</p>
@@ -4585,7 +4781,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
               </button>
             </div>
 
-            <form onSubmit={handleAddPartner} className="space-y-3 text-xs">
+            <form noValidate onSubmit={handleAddPartner} className="space-y-3 text-xs">
+              {addPartnerError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-rose-700">{addPartnerError}</p>}
+              {partnerFormError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-rose-700">{partnerFormError}</p>}
               <div>
                 <label className="font-bold text-[#1A1A1A] block mb-1">Nama Calon Mitra *</label>
                 <input
@@ -4593,7 +4791,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
                   required
                   placeholder="Nama Lengkap / Instansi"
                   value={newPartner.name}
-                  onChange={(e) => setNewPartner({ ...newPartner, name: e.target.value })}
+                  onChange={(e) => { setAddPartnerError(''); setNewPartner({ ...newPartner, name: e.target.value }); }}
                   className="w-full bg-[#F5F5F5] border border-gray-200 rounded-xl px-3.5 py-2 text-[#1A1A1A] outline-none"
                 />
               </div>
@@ -4606,7 +4804,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
                     required
                     placeholder="0812xxxxxxx"
                     value={newPartner.phone}
-                    onChange={(e) => setNewPartner({ ...newPartner, phone: e.target.value })}
+                    onChange={(e) => { setAddPartnerError(''); setNewPartner({ ...newPartner, phone: e.target.value }); }}
                     className="w-full bg-[#F5F5F5] border border-gray-200 rounded-xl px-3.5 py-2 text-[#1A1A1A] outline-none"
                   />
                 </div>
@@ -4649,6 +4847,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
                     value={newPartner.tier}
                     onChange={(e) => {
                       const selectedTier = e.target.value as 'Cabang' | 'Agen' | 'Marketer';
+                      setPartnerFormError('');
                       setNewPartner({ 
                         ...newPartner, 
                         tier: selectedTier,
@@ -4697,7 +4896,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
                     required
                     placeholder="Contoh: AG-CAB-101 / AG-AGN-525"
                     value={newPartner.partnerCode}
-                    onChange={(e) => setNewPartner({ ...newPartner, partnerCode: e.target.value.toUpperCase() })}
+                    onChange={(e) => { setPartnerFormError(''); setNewPartner({ ...newPartner, partnerCode: e.target.value.toUpperCase() }); }}
                     className="flex-1 bg-white border border-gray-300 rounded-xl px-3.5 py-2 font-mono font-bold text-[#1A1A1A] outline-none focus:border-[#A67C52]"
                   />
                   <span className="text-[11px] text-gray-500 hidden sm:inline">
@@ -4819,7 +5018,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
               </button>
             </div>
 
-            <form onSubmit={handleSaveEditPartner} className="space-y-6 text-xs">
+            <form noValidate onSubmit={handleSaveEditPartner} className="space-y-6 text-xs">
+              {partnerFormError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-rose-700">{partnerFormError}</p>}
               {/* SECTION 1: PROFIL MITRA & KODE PORTAL */}
               <div className="p-4 rounded-2xl bg-[#FAF8F5] border border-[#A67C52]/20 space-y-4">
                 <div className="flex items-center justify-between">
@@ -4889,7 +5089,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
                       type="text"
                       required
                       value={editingPartner.partnerCode || ''}
-                      onChange={(e) => setEditingPartner({ ...editingPartner, partnerCode: e.target.value.toUpperCase() })}
+                      onChange={(e) => { setPartnerFormError(''); setEditingPartner({ ...editingPartner, partnerCode: e.target.value.toUpperCase() }); }}
                       className="w-full bg-white border border-gray-300 rounded-xl px-3 py-2 font-mono font-bold text-[#A67C52] outline-none focus:border-[#A67C52]"
                     />
                   </div>
@@ -5015,7 +5215,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
                           <tr key={b.id} className="hover:bg-gray-50">
                             <td className="py-2.5 px-2.5">
                               <span className="font-bold text-gray-900 block">{b.name}</span>
-                              <span className="text-[10px] text-gray-400">{b.date || '-'}</span>
+                              <span className="text-[10px] text-gray-400">{b.registeredDate || b.date || '-'}</span>
                             </td>
                             <td className="py-2.5 px-2.5 text-gray-700">{b.packageName}</td>
                             <td className="py-2.5 px-2.5 whitespace-nowrap">
@@ -5028,7 +5228,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
                               </span>
                             </td>
                             <td className="py-2.5 px-2.5 font-bold text-[#A67C52] whitespace-nowrap">
-                              {b.commission}
+                              {b.commissionAmount || b.commission || 'Rp 0'}
                             </td>
                             <td className="py-2.5 px-2.5 text-center">
                               <button
@@ -5059,6 +5259,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
                     <Plus className="w-3.5 h-3.5 text-[#A67C52]" />
                     <span>Tambah Jamaah Binaan ke Mitra Ini</span>
                   </div>
+                  {binaanFormError && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-700">{binaanFormError}</p>}
                   <div className="space-y-2">
                     <div>
                       <label className="text-[11px] font-bold text-gray-600 block mb-1">Pilih Paket Jamaah Binaan (Kategori):</label>
@@ -5078,6 +5279,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
                           className="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs text-[#1A1A1A] outline-none focus:border-[#A67C52]"
                         />
                       </div>
+                      <div>
+                        <label className="text-[10px] font-semibold text-gray-500 block mb-1">Nomor WhatsApp Jamaah *</label>
+                        <input
+                          type="tel"
+                          required
+                          placeholder="08xxxxxxxxxx"
+                          value={newBinaanItem.phone}
+                          onChange={(e) => setNewBinaanItem({ ...newBinaanItem, phone: e.target.value })}
+                          className="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs text-[#1A1A1A] outline-none focus:border-[#A67C52]"
+                        />
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <div>
                         <label className="text-[10px] font-semibold text-gray-500 block mb-1">Status Progres</label>
                         <select
@@ -5193,12 +5407,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
             <form onSubmit={handleChangePasswordSubmit} className="space-y-4 text-xs">
               <div>
                 <label className="font-bold text-[#1A1A1A] block mb-1">
-                  Kata Sandi Saat Ini / Sandi Master *
+                  Kata Sandi Saat Ini *
                 </label>
                 <input
                   type={showChangePwFields ? 'text' : 'password'}
                   required
-                  placeholder="Masukkan kata sandi saat ini atau master (alghanim2026 / garut525)"
+                  placeholder={adminAuth?.customPassword ? 'Masukkan kata sandi kustom saat ini' : 'Masukkan kata sandi saat ini'}
                   value={changePwForm.currentPassword}
                   onChange={(e) => setChangePwForm({ ...changePwForm, currentPassword: e.target.value })}
                   className="w-full bg-[#F5F5F5] border border-gray-200 focus:border-[#A67C52] rounded-xl px-3.5 py-2.5 text-[#1A1A1A] outline-none"
@@ -5419,6 +5633,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToPublicWe
                     <option value="Download Brosur">Download Brosur</option>
                     <option value="Pesan Kontak & Brosur">Pesan Kontak &amp; Brosur</option>
                     <option value="Tanya AI">Tanya AI</option>
+                    <option value="Formulir Pendaftaran Paket Ibadah">Formulir Pendaftaran Paket Ibadah</option>
+                    <option value="Badal Umroh">Badal Umroh</option>
+                    <option value="Pendaftaran Mitra">Pendaftaran Mitra</option>
+                    {!['Konsultasi Layanan', 'Pesan Kontak', 'Download Brosur', 'Pesan Kontak & Brosur', 'Tanya AI', 'Formulir Pendaftaran Paket Ibadah', 'Badal Umroh', 'Pendaftaran Mitra'].includes(editingInquiry.type) && (
+                      <option value={editingInquiry.type}>{editingInquiry.type} (Kustom)</option>
+                    )}
                   </select>
                 </div>
 

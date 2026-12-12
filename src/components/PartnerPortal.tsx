@@ -24,7 +24,8 @@ import {
 } from 'lucide-react';
 import { PartnerRegistrationItem } from '../types';
 import { subscribeToPartnerRegistrations, addPartnerRegistrationToFirestore, updatePartnerInFirestore } from '../lib/firestoreService';
-import { INITIAL_PARTNER_REGISTRATIONS, OFFICIAL_WA_NUMBER, calculatePartnerCommissions } from '../data/packagesData';
+import { INITIAL_PARTNER_REGISTRATIONS, OFFICIAL_WA_NUMBER, calculatePartnerCommissions, normalizeIndonesianWhatsapp, recalculatePartnerWithBinaanChange } from '../data/packagesData';
+import { copyToClipboard } from '../utils/clipboard';
 
 interface PartnerPortalProps {
   onBackToHome: () => void;
@@ -47,7 +48,9 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
   const [newJamaahPackage, setNewJamaahPackage] = useState('Umroh Friendly 9D WY (23 Sep 2026)');
   const [jamaahSubmitted, setJamaahSubmitted] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
+  const [registrationError, setRegistrationError] = useState<string | null>(null);
 
   // Realtime subscription from Firestore
   useEffect(() => {
@@ -101,11 +104,23 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
     setSearchError('');
 
     const cleanQuery = query.replace(/\s+/g, '');
+    const codeCandidate = partnersList.find((partner) =>
+      partner.partnerCode?.toLowerCase().replace(/\s+/g, '') === cleanQuery
+    );
+    const normalizedQueryPhone = codeCandidate ? null : normalizeIndonesianWhatsapp(query);
+
+    if (!codeCandidate && !normalizedQueryPhone) {
+      setSearchError(/\d/.test(query)
+        ? 'Nomor WhatsApp tidak lengkap. Masukkan nomor terdaftar secara utuh (08..., 628..., atau +62...).'
+        : 'Masukkan kode kemitraan yang tepat atau nomor WhatsApp terdaftar secara utuh.');
+      setIsSearching(false);
+      return;
+    }
+
     const found = partnersList.find(p => {
       const codeMatch = p.partnerCode && p.partnerCode.toLowerCase().replace(/\s+/g, '') === cleanQuery;
-      const phoneMatch = p.phone && p.phone.replace(/[^0-9]/g, '').includes(cleanQuery.replace(/[^0-9]/g, ''));
-      const nameMatch = p.name.toLowerCase().includes(cleanQuery);
-      return codeMatch || phoneMatch || nameMatch;
+      const registeredPhone = p.phone ? normalizeIndonesianWhatsapp(p.phone) : null;
+      return codeMatch || Boolean(normalizedQueryPhone && registeredPhone === normalizedQueryPhone);
     });
 
     if (found) {
@@ -129,44 +144,46 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
     }
   };
 
-  const handleCopyPartnerCode = () => {
+  const handleCopyPartnerCode = async () => {
     if (!activePartner?.partnerCode) return;
-    navigator.clipboard.writeText(activePartner.partnerCode);
-    setCopiedCode(true);
-    setTimeout(() => setCopiedCode(false), 2000);
+    const copied = await copyToClipboard(activePartner.partnerCode);
+    if (copied) {
+      setCopyError(null);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 2000);
+    } else {
+      setCopyError('Gagal menyalin kode mitra. Silakan salin secara manual.');
+    }
   };
 
   const handleSendToWa = (jamaah: any) => {
     if (!activePartner) return;
-    const waMsg = `Assalamu'alaikum PIC Kemitraan AL-GHANIM, saya Mitra Resmi *${activePartner.name}* (${activePartner.tier.toUpperCase()} - Kode: *${activePartner.partnerCode || '-'}*) ingin mengonfirmasi pendaftaran calon jamaah binaan:%0A%0A👤 *Nama Jamaah*: ${encodeURIComponent(jamaah.name)}%0A📱 *ID/NIJ*: ${encodeURIComponent(jamaah.nij || '-')}%0A🕋 *Program Paket*: ${encodeURIComponent(jamaah.packageName)}%0A📍 *Wilayah Mitra*: ${encodeURIComponent(activePartner.city)}%0A💰 *Estimasi Hak Ujrah*: ${encodeURIComponent(jamaah.commission || 'Rp 1.500.000')}%0A%0AMohon bantu verifikasi & catat dalam mutasi komisi kemitraan saya. Terima kasih.`;
+    const waMsg = `Assalamu'alaikum PIC Kemitraan AL-GHANIM, saya Mitra Resmi *${activePartner.name}* (${activePartner.tier.toUpperCase()} - Kode: *${activePartner.partnerCode || '-'}*) ingin mengonfirmasi pendaftaran calon jamaah binaan:%0A%0A👤 *Nama Jamaah*: ${encodeURIComponent(jamaah.name)}%0A📱 *ID/NIJ*: ${encodeURIComponent(jamaah.nij || '-')}%0A🕋 *Program Paket*: ${encodeURIComponent(jamaah.packageName)}%0A📍 *Wilayah Mitra*: ${encodeURIComponent(activePartner.city)}%0A💰 *Estimasi Hak Ujrah*: ${encodeURIComponent(jamaah.commissionAmount || jamaah.commission || 'Rp 1.500.000')}%0A%0AMohon bantu verifikasi & catat dalam mutasi komisi kemitraan saya. Terima kasih.`;
     window.open(`https://wa.me/628131670218?text=${waMsg}`, '_blank');
   };
 
   const handleRegisterJamaah = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newJamaahName || !newJamaahPhone || !activePartner) return;
+    if (!newJamaahName.trim() || !newJamaahPhone.trim() || !activePartner) return;
 
     setJamaahSubmitted(true);
     setSuccessNotice(null);
+    setRegistrationError(null);
     const dateNow = new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
     const newEntry = {
       id: `bin-${Date.now()}`,
-      name: newJamaahName,
+      name: newJamaahName.trim(),
+      phone: newJamaahPhone.trim(),
       nij: `AG-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
       packageName: newJamaahPackage,
       status: 'DP Terkonfirmasi' as const,
-      commission: 'Rp 1.500.000',
-      date: dateNow
+      commissionAmount: 'Rp 1.500.000',
+      registeredDate: dateNow
     };
 
     const existingList = activePartner.binaanJamaah || [];
     const updatedBinaan = [newEntry, ...existingList];
-    const candidatePartner = {
-      ...activePartner,
-      binaanJamaah: updatedBinaan,
-      totalJamaah: updatedBinaan.length
-    };
-    const comms = calculatePartnerCommissions(candidatePartner);
+    const comms = recalculatePartnerWithBinaanChange(activePartner, existingList, updatedBinaan);
 
     try {
       await updatePartnerInFirestore(activePartner.id, {
@@ -184,11 +201,12 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
         paidCommission: comms.paidCommission,
         pendingCommission: comms.pendingCommission
       });
-      setSuccessNotice(`Alhamdulillah! Calon jamaah "${newJamaahName}" berhasil didaftarkan dan langsung tersimpan di sistem pusat. Nama telah tercatat di tabel jamaah binaan sebelah kanan. Anda dapat memilih untuk mengirim konfirmasi ke WA Admin atau membiarkan sistem mencatatnya.`);
+      setSuccessNotice(`Alhamdulillah! Calon jamaah "${newEntry.name}" berhasil didaftarkan dan langsung tersimpan di sistem pusat. Nama telah tercatat di tabel jamaah binaan sebelah kanan. Anda dapat memilih untuk mengirim konfirmasi ke WA Admin atau membiarkan sistem mencatatnya.`);
       setNewJamaahName('');
       setNewJamaahPhone('');
     } catch (err) {
       console.error('Error saving binaan to Firestore:', err);
+      setRegistrationError('Gagal menyimpan data jamaah binaan ke Firestore. Data belum tercatat; silakan coba lagi.');
     } finally {
       setJamaahSubmitted(false);
     }
@@ -395,6 +413,9 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
                         Bergabung sejak: {activePartner.createdAt ? activePartner.createdAt.split(' ')[0] : '2026'}
                       </span>
                     </div>
+                    {copyError && (
+                      <p role="alert" className="text-xs text-rose-300">{copyError}</p>
+                    )}
                   </div>
                 </div>
               </div>
@@ -516,6 +537,11 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
                       </div>
                     </div>
                   )}
+                  {registrationError && (
+                    <div role="alert" className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800">
+                      {registrationError}
+                    </div>
+                  )}
 
                   <button
                     type="submit"
@@ -563,7 +589,7 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
                           <td className="py-3 px-2">
                             <span className="font-bold text-gray-900 block">{item.name}</span>
                             <span className="text-[10px] text-gray-400">
-                              {item.date || 'Telah Terdaftar'}
+                              {item.registeredDate || item.date || 'Telah Terdaftar'}
                             </span>
                           </td>
                           <td className="py-3 px-2 text-gray-700">{item.packageName}</td>
@@ -579,7 +605,7 @@ export const PartnerPortal: React.FC<PartnerPortalProps> = ({
                             </span>
                           </td>
                           <td className="py-3 px-2 text-right font-serif-luxury font-bold text-[#A67C52] whitespace-nowrap">
-                            {item.commission || 'Rp 1.500.000'}
+                            {item.commissionAmount || item.commission || 'Rp 1.500.000'}
                           </td>
                           <td className="py-3 px-2 text-center whitespace-nowrap">
                             <button

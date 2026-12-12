@@ -44,6 +44,7 @@ import {
 } from '../utils/pdfGenerator';
 import { subscribeToJamaah } from '../lib/firestoreService';
 import { getAutoHotelDistance } from '../data/packageCategories';
+import { copyToClipboard } from '../utils/clipboard';
 
 interface JamaahTransparencyPortalProps {
   onOpenConsultation?: (topic: string) => void;
@@ -61,6 +62,7 @@ export const JamaahTransparencyPortal: React.FC<JamaahTransparencyPortalProps> =
   const [allJamaahList, setAllJamaahList] = useState<JamaahProgressItem[]>([]);
   const [copiedPnr, setCopiedPnr] = useState(false);
   const [copiedNij, setCopiedNij] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
   const [showExplanation, setShowExplanation] = useState(false);
 
   // Subscribe to realtime changes from Firestore
@@ -88,6 +90,9 @@ export const JamaahTransparencyPortal: React.FC<JamaahTransparencyPortalProps> =
     setSelectedJamaah(null);
     setSearchCode('');
     setSearchError('');
+    setCopyError(null);
+    setCopiedNij(false);
+    setCopiedPnr(false);
     setIsSearching(false);
   };
 
@@ -122,16 +127,26 @@ export const JamaahTransparencyPortal: React.FC<JamaahTransparencyPortalProps> =
     }
   };
 
-  const handleCopyPnr = (pnrText: string) => {
-    navigator.clipboard.writeText(pnrText);
-    setCopiedPnr(true);
-    setTimeout(() => setCopiedPnr(false), 2000);
+  const handleCopyPnr = async (pnrText: string) => {
+    const copied = await copyToClipboard(pnrText);
+    if (copied) {
+      setCopyError(null);
+      setCopiedPnr(true);
+      setTimeout(() => setCopiedPnr(false), 2000);
+    } else {
+      setCopyError('Gagal menyalin kode PNR. Silakan salin secara manual.');
+    }
   };
 
-  const handleCopyNij = (nijText: string) => {
-    navigator.clipboard.writeText(nijText);
-    setCopiedNij(true);
-    setTimeout(() => setCopiedNij(false), 2000);
+  const handleCopyNij = async (nijText: string) => {
+    const copied = await copyToClipboard(nijText);
+    if (copied) {
+      setCopyError(null);
+      setCopiedNij(true);
+      setTimeout(() => setCopiedNij(false), 2000);
+    } else {
+      setCopyError('Gagal menyalin NIJ. Silakan salin secara manual.');
+    }
   };
 
   // Calculate percentage of readiness (similar to 80% in Taiba Medina screenshot)
@@ -148,8 +163,7 @@ export const JamaahTransparencyPortal: React.FC<JamaahTransparencyPortalProps> =
     }
   };
 
-  // Generate a mock/clean PNR code based on Jamaah data
-  const pnrCode = selectedJamaah ? `SV-${(selectedJamaah.nij.replace(/[^A-Z0-9]/g, '') + '819').slice(-6).toUpperCase()}` : 'SV-CYMW81';
+  const actualPnr = (selectedJamaah?.pnrCode || '').trim();
 
   return (
     <section className="py-6 sm:py-10 px-4 sm:px-6 max-w-5xl mx-auto space-y-8 bg-white text-slate-900 font-sans-luxury">
@@ -312,6 +326,14 @@ export const JamaahTransparencyPortal: React.FC<JamaahTransparencyPortalProps> =
       {/* HASIL TRACKING REAL-TIME (ASPEK-ASPEK PERSIS SEPERTI GAMBAR SLIDE TAIBA MEDINA) */}
       {selectedJamaah ? (
         <div className="space-y-5 animate-in fade-in-50 duration-300">
+          {copyError && (
+            <div role="alert" className="flex items-start justify-between gap-3 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs">
+              <span>{copyError}</span>
+              <button type="button" onClick={() => setCopyError(null)} aria-label="Tutup pesan gagal menyalin" className="text-rose-600 hover:text-rose-800">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
 
           {/* ========================================================= */}
           {/* ASPEK 1: HEADER & PERSENTASE KESIAPAN (Slide 4 Kiri Atas) */}
@@ -361,8 +383,11 @@ export const JamaahTransparencyPortal: React.FC<JamaahTransparencyPortalProps> =
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
                   <span>Data Jamaah Resmi &amp; Terverifikasi</span>
                 </span>
-                <span className="text-[11px] text-gray-400 italic">
-                  (Nomor NIJ dilindungi privasi)
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#A67C52]/25 bg-[#FAF8F5] px-2.5 py-1 text-[11px] font-bold text-[#8E653E]">
+                  NIJ: {selectedJamaah.nij}
+                  <button type="button" onClick={() => void handleCopyNij(selectedJamaah.nij)} title="Salin NIJ" aria-label="Salin NIJ" className="text-[#A67C52] hover:text-[#8E653E]">
+                    {copiedNij ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  </button>
                 </span>
               </div>
             </div>
@@ -597,11 +622,12 @@ export const JamaahTransparencyPortal: React.FC<JamaahTransparencyPortalProps> =
                             {selectedJamaah.airline}
                           </span>
                           <span className="px-2 py-0.5 rounded-md bg-[#A67C52]/15 text-[#8E653E] font-mono font-bold text-xs border border-[#A67C52]/30">
-                            PNR: {selectedJamaah.pnrCode || pnrCode}
+                            {actualPnr ? `PNR: ${actualPnr}` : 'Belum Diterbitkan Maskapai'}
                           </span>
                           <button
-                            onClick={() => handleCopyPnr(selectedJamaah.pnrCode || pnrCode)}
-                            className="p-1 rounded hover:bg-stone-100 text-gray-500 transition-colors cursor-pointer"
+                            onClick={() => void handleCopyPnr(actualPnr)}
+                            disabled={!actualPnr}
+                            className="p-1 rounded hover:bg-stone-100 text-gray-500 transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
                             title="Salin Kode PNR"
                           >
                             {copiedPnr ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5 text-gray-400" />}

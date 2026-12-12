@@ -761,7 +761,7 @@ export const Navbar = ({
             {mobileWisataOpen && (
               <div className="p-2 space-y-1 bg-white border-t border-gray-100 animate-in fade-in duration-150">
                 <button
-                  onClick={() => handleSubmenuClick('turki-plus')}
+                  onClick={() => handleSubmenuClick('wisata-halal')}
                   className="w-full text-left py-2 px-3 rounded-lg text-xs font-bold text-[#C5A059] bg-[#C5A059]/10 block"
                 >
                   Lihat Semua Wisata Halal →

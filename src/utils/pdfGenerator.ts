@@ -1,5 +1,6 @@
 import { jsPDF } from 'jspdf';
 import { JamaahProgressItem } from '../types';
+import notoNaskhArabicDataUrl from '../assets/NotoNaskhArabic-Regular.ttf?inline';
 
 export interface ConsultationPDFData {
   fullName: string;
@@ -1334,91 +1335,112 @@ export const generateJamaahRegistrationSlipPDF = (jamaah: JamaahProgressItem) =>
   doc.text('1. DATA PENDAFTARAN JAMAAH', 14, currentY);
 
   currentY += 3;
+  const detailsBoxY = currentY;
+  const halfWidth = (pageWidth - 28) / 2;
+  const col2X = 14 + halfWidth + 4;
+  const lineHeight = 4;
+  const rows = [
+    {
+      leftLabel: 'Nama Lengkap (KTP)',
+      leftValue: jamaah.fullName || '-',
+      rightLabel: 'Paket Yang Dipilih',
+      rightValue: jamaah.packageName || '-',
+      rightBold: true
+    },
+    {
+      leftLabel: 'Nomor NIK / KTP',
+      leftValue: jamaah.ktp || '-',
+      rightLabel: 'Rencana Keberangkatan',
+      rightValue: jamaah.departureDate || '-',
+      rightColor: [166, 124, 82] as [number, number, number]
+    },
+    {
+      leftLabel: 'Nomor WhatsApp / HP',
+      leftValue: jamaah.phone || '-',
+      rightLabel: 'Status Tahapan',
+      rightValue: `Tahap ${jamaah.progressStep || 1} dari 5: ${jamaah.passportStatus || 'Registrasi'}`
+    },
+    {
+      leftLabel: 'Tanggal Lahir',
+      leftValue: jamaah.birthDate || '-',
+      rightLabel: 'Kantor Pelayanan',
+      rightValue: 'Head Office Garut'
+    }
+  ];
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  const wrappedRows = rows.map((row) => ({
+    ...row,
+    leftLines: doc.splitTextToSize(row.leftValue, halfWidth - 50) as string[],
+    rightLines: doc.splitTextToSize(row.rightValue, halfWidth - 40) as string[],
+    height: 0,
+    y: 0
+  }));
+  const registrationNotes = jamaah.notes || 'Pendaftaran resmi via Head Office Al-Ghanim Garut.';
+  const isConvertedNote = Boolean(jamaah.isConvertedFromInquiry || registrationNotes.includes('Hasil Konversi'));
+  const messageMatch = registrationNotes.match(/Pesan:\s*([\s\S]*)$/i);
+  const notesText = isConvertedNote
+    ? (messageMatch?.[1]?.trim() ? `Pesan dari formulir: ${messageMatch[1].trim()}` : 'Data formulir pendaftaran telah dipindahkan ke manifest.')
+    : registrationNotes;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  const notesLines = doc.splitTextToSize(notesText, pageWidth - 82) as string[];
+  let rowY = detailsBoxY + 6.5;
+  wrappedRows.forEach((row) => {
+    row.height = Math.max(6.5, Math.max(row.leftLines.length, row.rightLines.length) * lineHeight + 1.5);
+    row.y = rowY;
+    rowY += row.height;
+  });
+  const dividerY = rowY + 1;
+  const notesY = dividerY + 5.5;
+  const notesHeight = Math.max(4, notesLines.length * 3.5);
+  const detailsBoxHeight = notesY - detailsBoxY + notesHeight + 3;
+
   doc.setFillColor(255, 255, 255);
   doc.setDrawColor(220, 220, 220);
-  // Increase box height from 38 to 46 mm for generous breathing room
-  doc.roundedRect(14, currentY, pageWidth - 28, 46, 2, 2, 'FD');
+  doc.roundedRect(14, detailsBoxY, pageWidth - 28, detailsBoxHeight, 2, 2, 'FD');
+  wrappedRows.forEach((row) => {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(100, 100, 100);
+    doc.text(row.leftLabel, 18, row.y);
+    doc.text(':', 58, row.y);
+    doc.setFont('helvetica', row.leftLabel === 'Nama Lengkap (KTP)' ? 'bold' : 'normal');
+    doc.setTextColor(26, 26, 26);
+    doc.text(row.leftLines, 61, row.y);
 
-  const halfWidth = (pageWidth - 28) / 2;
-  doc.setFontSize(8);
-  
-  // Left Column (Identitas Jamaah)
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(100, 100, 100);
-  doc.text('Nama Lengkap (KTP)', 18, currentY + 6.5);
-  doc.text(':', 58, currentY + 6.5);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(26, 26, 26);
-  doc.text(jamaah.fullName, 61, currentY + 6.5, { maxWidth: halfWidth - 50 });
-
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(100, 100, 100);
-  doc.text('Nomor NIK / KTP', 18, currentY + 13);
-  doc.text(':', 58, currentY + 13);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(26, 26, 26);
-  doc.text(jamaah.ktp || '-', 61, currentY + 13);
-
-  doc.setTextColor(100, 100, 100);
-  doc.text('Nomor WhatsApp / HP', 18, currentY + 19.5);
-  doc.text(':', 58, currentY + 19.5);
-  doc.setTextColor(26, 26, 26);
-  doc.text(jamaah.phone || '-', 61, currentY + 19.5);
-
-  doc.setTextColor(100, 100, 100);
-  doc.text('Tanggal Lahir', 18, currentY + 26);
-  doc.text(':', 58, currentY + 26);
-  doc.setTextColor(26, 26, 26);
-  doc.text(jamaah.birthDate || '-', 61, currentY + 26);
-
-  // Right Column (Paket & Keberangkatan)
-  const col2X = 14 + halfWidth + 4;
-  doc.setTextColor(100, 100, 100);
-  doc.text('Paket Yang Dipilih', col2X, currentY + 6.5);
-  doc.text(':', col2X + 32, currentY + 6.5);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(26, 26, 26);
-  doc.text(jamaah.packageName, col2X + 35, currentY + 6.5, { maxWidth: halfWidth - 40 });
-
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(100, 100, 100);
-  doc.text('Rencana Keberangkatan', col2X, currentY + 13);
-  doc.text(':', col2X + 32, currentY + 13);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(166, 124, 82);
-  doc.text(jamaah.departureDate, col2X + 35, currentY + 13);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(100, 100, 100);
-  doc.text('Status Tahapan', col2X, currentY + 19.5);
-  doc.text(':', col2X + 32, currentY + 19.5);
-  doc.setTextColor(26, 26, 26);
-  doc.text(`Tahap ${jamaah.progressStep || 1} dari 5: ${jamaah.passportStatus || 'Registrasi'}`, col2X + 35, currentY + 19.5, { maxWidth: halfWidth - 40 });
-
-  doc.setTextColor(100, 100, 100);
-  doc.text('Kantor Pelayanan', col2X, currentY + 26);
-  doc.text(':', col2X + 32, currentY + 26);
-  doc.setTextColor(26, 26, 26);
-  doc.text('Head Office Garut', col2X + 35, currentY + 26);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(100, 100, 100);
+    doc.text(row.rightLabel, col2X, row.y);
+    doc.text(':', col2X + 32, row.y);
+    doc.setFont('helvetica', row.rightBold ? 'bold' : 'normal');
+    if (row.rightColor) {
+      doc.setTextColor(row.rightColor[0], row.rightColor[1], row.rightColor[2]);
+    } else {
+      doc.setTextColor(26, 26, 26);
+    }
+    doc.text(row.rightLines, col2X + 35, row.y);
+  });
 
   // Subtle divider between 2-column info and full-width notes
   doc.setDrawColor(235, 235, 235);
   doc.setLineWidth(0.3);
-  doc.line(18, currentY + 31.5, pageWidth - 18, currentY + 31.5);
+  doc.line(18, dividerY, pageWidth - 18, dividerY);
 
-  // Full-width Catatan Registrasi Row (prevents text overflow and line breakage outside box)
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(120, 120, 120);
   doc.setFontSize(7.5);
-  doc.text('Catatan Registrasi', 18, currentY + 37.5);
-  doc.text(':', 58, currentY + 37.5);
+  doc.text('Catatan Registrasi', 18, notesY);
+  doc.text(':', 58, notesY);
   doc.setTextColor(40, 40, 40);
-  doc.text(jamaah.notes || 'Pendaftaran resmi via Head Office Al-Ghanim Garut.', 61, currentY + 37.5, {
-    maxWidth: pageWidth - 82
-  });
+  doc.text(notesLines, 61, notesY);
 
   // SECTION 2: RINCIAN PEMBAYARAN & FINANSIAL
-  currentY += 56;
+  currentY += detailsBoxHeight + 10;
+  if (currentY + 3 + 24 + 28 + 22 > 275) {
+    doc.addPage();
+    currentY = 20;
+  }
   doc.setFontSize(9);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(166, 124, 82);
@@ -1497,6 +1519,123 @@ export const generateJamaahRegistrationSlipPDF = (jamaah: JamaahProgressItem) =>
   doc.save(`Lembar_Registrasi_NIJ_${jamaah.nij}_${cleanName}.pdf`);
 };
 
+const arabicGlyphForms: Record<string, {
+  isolated: string;
+  final?: string;
+  initial?: string;
+  medial?: string;
+}> = {
+  '\u0621': { isolated: '\uFE80' },
+  '\u0622': { isolated: '\uFE81', final: '\uFE82' },
+  '\u0623': { isolated: '\uFE83', final: '\uFE84' },
+  '\u0624': { isolated: '\uFE85', final: '\uFE86' },
+  '\u0625': { isolated: '\uFE87', final: '\uFE88' },
+  '\u0626': { isolated: '\uFE89', final: '\uFE8A', initial: '\uFE8B', medial: '\uFE8C' },
+  '\u0627': { isolated: '\uFE8D', final: '\uFE8E' },
+  '\u0628': { isolated: '\uFE8F', final: '\uFE90', initial: '\uFE91', medial: '\uFE92' },
+  '\u0629': { isolated: '\uFE93', final: '\uFE94' },
+  '\u062A': { isolated: '\uFE95', final: '\uFE96', initial: '\uFE97', medial: '\uFE98' },
+  '\u062B': { isolated: '\uFE99', final: '\uFE9A', initial: '\uFE9B', medial: '\uFE9C' },
+  '\u062C': { isolated: '\uFE9D', final: '\uFE9E', initial: '\uFE9F', medial: '\uFEA0' },
+  '\u062D': { isolated: '\uFEA1', final: '\uFEA2', initial: '\uFEA3', medial: '\uFEA4' },
+  '\u062E': { isolated: '\uFEA5', final: '\uFEA6', initial: '\uFEA7', medial: '\uFEA8' },
+  '\u062F': { isolated: '\uFEA9', final: '\uFEAA' },
+  '\u0630': { isolated: '\uFEAB', final: '\uFEAC' },
+  '\u0631': { isolated: '\uFEAD', final: '\uFEAE' },
+  '\u0632': { isolated: '\uFEAF', final: '\uFEB0' },
+  '\u0633': { isolated: '\uFEB1', final: '\uFEB2', initial: '\uFEB3', medial: '\uFEB4' },
+  '\u0634': { isolated: '\uFEB5', final: '\uFEB6', initial: '\uFEB7', medial: '\uFEB8' },
+  '\u0635': { isolated: '\uFEB9', final: '\uFEBA', initial: '\uFEBB', medial: '\uFEBC' },
+  '\u0636': { isolated: '\uFEBD', final: '\uFEBE', initial: '\uFEBF', medial: '\uFEC0' },
+  '\u0637': { isolated: '\uFEC1', final: '\uFEC2', initial: '\uFEC3', medial: '\uFEC4' },
+  '\u0638': { isolated: '\uFEC5', final: '\uFEC6', initial: '\uFEC7', medial: '\uFEC8' },
+  '\u0639': { isolated: '\uFEC9', final: '\uFECA', initial: '\uFECB', medial: '\uFECC' },
+  '\u063A': { isolated: '\uFECD', final: '\uFECE', initial: '\uFECF', medial: '\uFED0' },
+  '\u0640': { isolated: '\u0640', final: '\u0640', initial: '\u0640', medial: '\u0640' },
+  '\u0641': { isolated: '\uFED1', final: '\uFED2', initial: '\uFED3', medial: '\uFED4' },
+  '\u0642': { isolated: '\uFED5', final: '\uFED6', initial: '\uFED7', medial: '\uFED8' },
+  '\u0643': { isolated: '\uFED9', final: '\uFEDA', initial: '\uFEDB', medial: '\uFEDC' },
+  '\u0644': { isolated: '\uFEDD', final: '\uFEDE', initial: '\uFEDF', medial: '\uFEE0' },
+  '\u0645': { isolated: '\uFEE1', final: '\uFEE2', initial: '\uFEE3', medial: '\uFEE4' },
+  '\u0646': { isolated: '\uFEE5', final: '\uFEE6', initial: '\uFEE7', medial: '\uFEE8' },
+  '\u0647': { isolated: '\uFEE9', final: '\uFEEA', initial: '\uFEEB', medial: '\uFEEC' },
+  '\u0648': { isolated: '\uFEED', final: '\uFEEE' },
+  '\u0649': { isolated: '\uFEEF', final: '\uFEF0' },
+  '\u064A': { isolated: '\uFEF1', final: '\uFEF2', initial: '\uFEF3', medial: '\uFEF4' },
+  '\u0671': { isolated: '\uFB50', final: '\uFB51' }
+};
+
+const lamAlefLigatures: Record<string, { isolated: string; final: string }> = {
+  '\u0622': { isolated: '\uFEF5', final: '\uFEF6' },
+  '\u0623': { isolated: '\uFEF7', final: '\uFEF8' },
+  '\u0625': { isolated: '\uFEF9', final: '\uFEFA' },
+  '\u0627': { isolated: '\uFEFB', final: '\uFEFC' }
+};
+
+const isArabicMark = (character: string) => /[\u064B-\u065F\u0670\u06D6-\u06ED]/.test(character);
+
+const shapeArabicRun = (text: string) => {
+  const clusters: string[] = [];
+  for (const character of Array.from(text)) {
+    if (isArabicMark(character) && clusters.length) {
+      clusters[clusters.length - 1] += character;
+    } else {
+      clusters.push(character);
+    }
+  }
+
+  const shaped: string[] = [];
+  for (let index = 0; index < clusters.length; index += 1) {
+    const currentCluster = clusters[index];
+    const currentLetter = Array.from(currentCluster)[0];
+
+    if (currentLetter === '\u0644') {
+      const nextCluster = clusters[index + 1];
+      const nextLetter = nextCluster ? Array.from(nextCluster)[0] : '';
+      const ligature = lamAlefLigatures[nextLetter];
+      if (ligature && nextCluster) {
+        const previousLetter = index > 0 ? Array.from(clusters[index - 1])[0] : '';
+        const previousForms = arabicGlyphForms[previousLetter];
+        const joinsPrevious = Boolean(previousForms?.initial || previousForms?.medial);
+        const marksAfterLam = Array.from(currentCluster).slice(1).join('');
+        const marksAfterAlef = Array.from(nextCluster).slice(1).join('');
+        shaped.push(`${joinsPrevious ? ligature.final : ligature.isolated}${marksAfterLam}${marksAfterAlef}`);
+        index += 1;
+        continue;
+      }
+    }
+
+    const forms = arabicGlyphForms[currentLetter];
+    if (!forms) {
+      shaped.push(currentCluster);
+      continue;
+    }
+
+    const previousLetter = index > 0 ? Array.from(clusters[index - 1])[0] : '';
+    const nextLetter = index + 1 < clusters.length ? Array.from(clusters[index + 1])[0] : '';
+    const previousForms = arabicGlyphForms[previousLetter];
+    const nextForms = arabicGlyphForms[nextLetter];
+    const joinsPrevious = Boolean(forms.final && (previousForms?.initial || previousForms?.medial));
+    const joinsNext = Boolean(forms.initial && (nextForms?.final || nextForms?.medial));
+    const form = joinsPrevious && joinsNext
+      ? forms.medial
+      : joinsPrevious
+        ? forms.final
+        : joinsNext
+          ? forms.initial
+          : forms.isolated;
+
+    shaped.push(`${form || forms.isolated}${Array.from(currentCluster).slice(1).join('')}`);
+  }
+
+  return shaped.reverse().join('');
+};
+
+const shapeArabicTextForPdf = (text: string) => text.replace(
+  /[\u0621-\u064A\u0671][\u064B-\u065F\u0670\u06D6-\u06ED]*(?:\s+[\u0621-\u064A\u0671][\u064B-\u065F\u0670\u06D6-\u06ED]*)*/g,
+  shapeArabicRun
+);
+
 /**
  * Generates an official Buku Panduan & Doa Umroh PDF
  */
@@ -1506,6 +1645,9 @@ export const generateBukuPanduanDoaPDF = (jamaahName?: string) => {
     unit: 'mm',
     format: 'a4'
   });
+  const fontBase64 = notoNaskhArabicDataUrl.slice(notoNaskhArabicDataUrl.indexOf(',') + 1);
+  doc.addFileToVFS('NotoNaskhArabic-Regular.ttf', fontBase64);
+  doc.addFont('NotoNaskhArabic-Regular.ttf', 'NotoNaskhArabic', 'normal');
   const pageWidth = doc.internal.pageSize.getWidth();
   
   // Header accent
@@ -1567,7 +1709,10 @@ export const generateBukuPanduanDoaPDF = (jamaahName?: string) => {
   ];
 
   sections.forEach((sec) => {
-    const splitArab = doc.splitTextToSize(sec.arab, pageWidth - 32);
+    const shapedArabic = shapeArabicTextForPdf(sec.arab);
+    doc.setFont('NotoNaskhArabic', 'normal');
+    doc.setFontSize(8.5);
+    const splitArab = doc.splitTextToSize(shapedArabic, pageWidth - 36);
     const splitArti = doc.splitTextToSize(sec.arti, pageWidth - 32);
     const secHeight = 5 + (splitArab.length * 4.2) + 2 + (splitArti.length * 3.8) + 6;
 
@@ -1582,10 +1727,10 @@ export const generateBukuPanduanDoaPDF = (jamaahName?: string) => {
     doc.text(sec.title, 14, curY, { maxWidth: pageWidth - 28 });
     curY += 5;
 
-    doc.setFont('helvetica', 'bold');
+    doc.setFont('NotoNaskhArabic', 'normal');
     doc.setFontSize(8.5);
     doc.setTextColor(166, 124, 82);
-    doc.text(splitArab, 18, curY);
+    doc.text(splitArab, pageWidth - 18, curY, { align: 'right', maxWidth: pageWidth - 36 });
     curY += (splitArab.length * 4.2) + 1;
 
     doc.setFont('helvetica', 'italic');

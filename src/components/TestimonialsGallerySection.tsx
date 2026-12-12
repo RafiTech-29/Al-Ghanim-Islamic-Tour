@@ -68,7 +68,8 @@ export const TestimonialsGallerySection = ({
     (activeTestimonials.length || 1)
   ).toFixed(1);
 
-  const filteredGallery = galleryItems.filter((item) => {
+  const activeGallery = galleryItems;
+  const filteredGallery = activeGallery.filter((item) => {
     if (selectedPhotoCategory === 'all') return true;
     return item.category === selectedPhotoCategory;
   });
@@ -86,12 +87,12 @@ export const TestimonialsGallerySection = ({
   };
 
   const handleNextPhoto = () => {
-    if (activeLightboxIndex === null) return;
+    if (activeLightboxIndex === null || filteredGallery.length === 0) return;
     setActiveLightboxIndex((prev) => (prev! + 1) % filteredGallery.length);
   };
 
   const handlePrevPhoto = () => {
-    if (activeLightboxIndex === null) return;
+    if (activeLightboxIndex === null || filteredGallery.length === 0) return;
     setActiveLightboxIndex((prev) => (prev! - 1 + filteredGallery.length) % filteredGallery.length);
   };
 
@@ -271,7 +272,9 @@ export const TestimonialsGallerySection = ({
               { key: 'Madinah', label: 'Madinah' },
               { key: 'Keberangkatan', label: 'Bandara' },
               { key: 'Manasik', label: 'Manasik' },
-              { key: 'Thaif', label: 'Thaif' }
+              ...(activeGallery.some((item) => item.category === 'Thaif')
+                ? [{ key: 'Thaif', label: 'Thaif' }]
+                : [])
             ].map((tab) => (
               <button
                 key={tab.key}
@@ -289,8 +292,20 @@ export const TestimonialsGallerySection = ({
         </div>
 
         {/* Gallery Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          {displayedGallery.map((photo, index) => (
+        {displayedGallery.length === 0 ? (
+          <div className="rounded-2xl border border-gray-200 bg-white px-6 py-10 text-center space-y-4">
+            <p className="text-sm text-gray-600">Belum ada dokumentasi untuk kategori ini.</p>
+            <button
+              type="button"
+              onClick={() => setSelectedPhotoCategory('all')}
+              className="px-5 py-2.5 rounded-xl bg-[#A67C52] hover:bg-[#8E653E] text-white text-xs font-bold transition-colors cursor-pointer"
+            >
+              Tampilkan Semua Dokumentasi
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {displayedGallery.map((photo, index) => (
             <div
               key={photo.id}
               onClick={() => handleOpenLightbox(index)}
@@ -346,8 +361,9 @@ export const TestimonialsGallerySection = ({
                 )}
               </div>
             </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
 
         {isHomepage && onNavigateToGalleryTab && (
           <div className="text-center pt-2">

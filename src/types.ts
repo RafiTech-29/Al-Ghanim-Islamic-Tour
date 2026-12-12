@@ -84,6 +84,7 @@ export interface PackageScheduleItem {
   isActive?: boolean;
   isArchived?: boolean;
   archivedAt?: string;
+  archiveStatusManaged?: boolean;
   features: PackageFeature[];
   description: string;
   programHighlights: string[];
@@ -135,7 +136,7 @@ export interface TestimonialItem {
     replyText: string;
     repliedAt: string;
     repliedBy: string; // e.g. "Manajemen ALGHANIM"
-  };
+  } | null;
   createdAt?: any;
   createdTimestamp?: number;
   isDeleted?: boolean;
@@ -259,10 +260,13 @@ export interface PartnerPilgrimItem {
   id: string;
   name: string;
   phone?: string;
+  nij?: string;
   packageName: string;
   registeredDate: string;
-  status: 'DP Terkonfirmasi' | 'Lunas' | 'Proses Visa' | 'Menunggu Pelunasan';
+  date?: string;
+  status: 'DP Terkonfirmasi' | 'DP Masuk' | 'Lunas' | 'Selesai' | 'Proses Visa' | 'Menunggu Pelunasan';
   commissionAmount: string; // e.g. "Rp 1.500.000"
+  commission?: string;
 }
 
 export interface PartnerRegistrationItem {

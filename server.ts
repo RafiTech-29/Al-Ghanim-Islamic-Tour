@@ -58,7 +58,7 @@ INFORMASI RESMI PERUSAHAAN (KNOWLEDGE BASE ALGHANIM):
      * Jam Operasional: Senin – Sabtu: 09.00 – 16.00 WIB (Jumat: 09.00 – 14.00 WIB; Minggu/libur nasional tutup).
      * Konsultan: Ustadz Wildan Firdaus, S.Pd.I. & Tim Mandala 525.
    - KANTOR CABANG KOTA BANDUNG:
-     * Alamat: Jl. Terusan Buahbatu No. 275C, Kujangsari, Bandung Kidul.
+     * Alamat: Jl. Terusan Buahbatu No. 275C Kujangsari, Kec. Bandung Kidul, Kota Bandung, Jawa Barat 40287.
      * Jam Operasional: Senin – Sabtu: 09.00 – 16.00 WIB (Jumat: 09.00 – 14.00 WIB; Minggu tutup).
      * Telepon/WA: 0813-1670-218.
    - HOTLINE WHATSAPP NASIONAL RESMI: 0813-1670-218 (Layanan 24 Jam).
@@ -139,7 +139,7 @@ function generateKnowledgeBaseReply(message: string, history: Array<{ sender?: s
   }
 
   if (lower === "bandung" || lower.includes("bandung")) {
-    return `**Kantor Cabang Bandung ALGHANIM:**\n\n🏢 **Alamat:** Jl. Terusan Buahbatu No. 275C, Kujangsari, Bandung Kidul\n🗺️ **Google Maps:** https://maps.google.com/maps?q=Jl.+Terusan+Buahbatu+No.+275C+Kujangsari+Bandung+Kidul&t=&z=16\n📞 **Hotline WhatsApp:** **0813-1670-218**\n⏰ **Jam Operasional:** Senin – Sabtu: 09.00 – 16.00 WIB (Jumat: 09.00 – 14.00 WIB; Minggu tutup)\n\n*Melayani konsultasi, pendaftaran, dan penyerahan berkas bagi jamaah wilayah Bandung Raya & Priangan.*`;
+    return `**Kantor Cabang Bandung ALGHANIM:**\n\n🏢 **Alamat:** Jl. Terusan Buahbatu No. 275C Kujangsari, Kec. Bandung Kidul, Kota Bandung, Jawa Barat 40287\n🗺️ **Google Maps:** https://maps.google.com/maps?q=Jl.+Terusan+Buahbatu+No.+275C+Kujangsari+Bandung+Kidul&t=&z=16\n📞 **Hotline WhatsApp:** **0813-1670-218**\n⏰ **Jam Operasional:** Senin–Sabtu 09.00–16.00 WIB (Jumat 09.00–14.00 WIB; Minggu tutup)\n\n*Melayani konsultasi, pendaftaran, dan penyerahan berkas bagi jamaah wilayah Bandung Raya & Priangan.*`;
   }
 
   // 6. SYARAT, PASPOR, DOKUMEN & VISA
@@ -230,7 +230,7 @@ function generateKnowledgeBaseReply(message: string, history: Array<{ sender?: s
 
   // 14. KONTAK & CS
   if (lower.includes("kontak") || lower.includes("wa") || lower.includes("whatsapp") || lower.includes("telepon") || lower.includes("call center") || lower.includes("cs")) {
-    return `**Kontak Resmi ALGHANIM & Mandala 525 Garut:**\n\n📱 **Hotline WhatsApp Resmi (24 Jam):** **0813-1670-218**\n☎️ **Telepon Kantor Garut:** (0262) 4890731\n📍 **Kantor Utama Garut:** Jl. Jenderal Sudirman No. 30 (Copong), Sukamentri, Garut Kota, Kabupaten Garut\n🗺️ **Google Maps Garut:** https://www.google.com/maps/place/Mandala+Umroh/@-7.1987676,107.913458,17z/data=!3m1!4b1!4m6!3m5!1s0x2e68b104425f10ab:0xab1f9dc7619e16f9!8m2!3d-7.1987676!4d107.913458!16s%2Fg%2F11b66kx955?entry=ttu&g_ep=EgoyMDI2MTAxMy4wIKXMDSoASAFQAw%3D%3D\n📍 **Kantor Bandung:** Jl. Terusan Buahbatu No. 275C, Kujangsari, Bandung Kidul\n🗺️ **Google Maps Bandung:** https://maps.google.com/maps?q=Jl.+Terusan+Buahbatu+No.+275C+Kujangsari+Bandung+Kidul&t=&z=16\n\n*Konsultan kami siap membantu konsultasi ibadah, cek paspor, dan simulasi biaya.*`;
+    return `**Kontak Resmi ALGHANIM & Mandala 525 Garut:**\n\n📱 **Hotline WhatsApp Resmi (24 Jam):** **0813-1670-218**\n☎️ **Telepon Kantor Garut:** (0262) 4890731\n📍 **Kantor Utama Garut:** Jl. Jenderal Sudirman No. 30 (Copong), Sukamentri, Garut Kota, Kabupaten Garut\n🗺️ **Google Maps Garut:** https://www.google.com/maps/place/Mandala+Umroh/@-7.1987676,107.913458,17z/data=!3m1!4b1!4m6!3m5!1s0x2e68b104425f10ab:0xab1f9dc7619e16f9!8m2!3d-7.1987676!4d107.913458!16s%2Fg%2F11b66kx955?entry=ttu&g_ep=EgoyMDI2MTAxMy4wIKXMDSoASAFQAw%3D%3D\n📍 **Kantor Bandung:** Jl. Terusan Buahbatu No. 275C Kujangsari, Kec. Bandung Kidul, Kota Bandung, Jawa Barat 40287\n🕘 **Jam Operasional Bandung:** Senin–Sabtu 09.00–16.00 WIB, Jumat 09.00–14.00 WIB.\n🗺️ **Google Maps Bandung:** https://maps.google.com/maps?q=Jl.+Terusan+Buahbatu+No.+275C+Kujangsari+Bandung+Kidul&t=&z=16\n\n*Konsultan kami siap membantu konsultasi ibadah, cek paspor, dan simulasi biaya.*`;
   }
 
   // 15. SALAM & SAPAAN
@@ -251,7 +251,7 @@ app.get("/api/health", (req, res) => {
 app.post("/api/concierge/chat", async (req, res) => {
   const { message, history } = req.body;
 
-  if (!message || typeof message !== "string") {
+  if (!message || typeof message !== "string" || !message.trim()) {
     return res.status(400).json({ error: "Pesan tidak boleh kosong." });
   }
 

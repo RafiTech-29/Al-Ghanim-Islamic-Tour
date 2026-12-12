@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   X, 
   ShieldCheck, 
@@ -20,7 +20,7 @@ import {
   MessageSquare,
   Info
 } from 'lucide-react';
-import { OFFICIAL_WA_LINK } from '../data/packagesData';
+import { OFFICIAL_WA_PHONE } from '../data/packagesData';
 
 interface RegulationRatesModalProps {
   isOpen: boolean;
@@ -34,6 +34,12 @@ export const RegulationRatesModal: React.FC<RegulationRatesModalProps> = ({
   initialTab = 'kurs'
 }) => {
   const [activeTab, setActiveTab] = useState<'kurs' | 'musim' | 'visa' | 'kalkulator'>(initialTab);
+
+  useEffect(() => {
+    if (isOpen) {
+      setActiveTab(initialTab);
+    }
+  }, [isOpen, initialTab]);
 
   // Kurs Calculator state
   const [sarInput, setSarInput] = useState<number>(5000);
@@ -377,7 +383,7 @@ export const RegulationRatesModal: React.FC<RegulationRatesModalProps> = ({
             </div>
 
             <a
-              href={`${OFFICIAL_WA_LINK}&text=Assalamu%27alaikum%20Admin%20ALGHANIM,%20saya%20ingin%20konsultasi%20mengenai%20persyaratan%20visa,%20paspor,%20dan%20kurs%20paket%20ibadah.`}
+              href={`https://wa.me/${OFFICIAL_WA_PHONE}?text=${encodeURIComponent("Assalamu'alaikum Admin ALGHANIM, saya ingin konsultasi mengenai persyaratan visa, paspor, dan kurs paket ibadah.")}`}
               target="_blank"
               rel="noreferrer"
               className="px-5 py-2.5 rounded-xl bg-[#25D366] hover:bg-[#20ba59] text-white text-xs font-bold flex items-center gap-2 shadow-md transition-all whitespace-nowrap cursor-pointer"

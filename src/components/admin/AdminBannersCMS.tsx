@@ -27,6 +27,7 @@ import {
 } from '../../lib/firestoreService';
 import { OFFICIAL_WA_LINK } from '../../data/packagesData';
 import { compressImageFile } from '../../utils/imageCompressor';
+import { isValidImageSource, isValidTargetLink } from '../../utils/urlValidation';
 
 export const AdminBannersCMS: React.FC = () => {
   const [banners, setBanners] = useState<PromoBannerItem[]>([]);
@@ -69,6 +70,9 @@ export const AdminBannersCMS: React.FC = () => {
   // Status state
   const [isSaving, setIsSaving] = useState(false);
   const [isCompressing, setIsCompressing] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [deleteError, setDeleteError] = useState('');
+  const [isDeleting, setIsDeleting] = useState(false);
 
   useEffect(() => {
     const unsubscribe = subscribeToPromoBanners((items) => {
@@ -84,6 +88,7 @@ export const AdminBannersCMS: React.FC = () => {
   };
 
   const handleOpenCreate = () => {
+    setFormError('');
     setModalMode('create');
     setEditingId(null);
     setFormData({
@@ -105,6 +110,7 @@ export const AdminBannersCMS: React.FC = () => {
   };
 
   const handleOpenEdit = (banner: PromoBannerItem) => {
+    setFormError('');
     setModalMode('edit');
     setEditingId(banner.id);
     setFormData({
@@ -144,7 +150,7 @@ export const AdminBannersCMS: React.FC = () => {
       }));
     } catch (error) {
       console.error('Error compressing banner image:', error);
-      alert('Gagal memproses gambar. Silakan coba lagi.');
+      showToast('Gagal memproses gambar. Silakan coba lagi.');
     } finally {
       setIsCompressing(false);
     }
@@ -154,25 +160,51 @@ export const AdminBannersCMS: React.FC = () => {
     e.preventDefault();
 
     if (!formData.title.trim()) {
-      alert('Mohon isi Judul Promo');
+      setFormError('Mohon isi Judul Promo.');
+      return;
+    }
+    if (!formData.subtitle.trim()) {
+      setFormError('Rincian penawaran wajib diisi.');
       return;
     }
 
     const imageUrl = uploadPreview.trim() || formData.imageUrl.trim();
     if (!imageUrl) {
-      alert('Mohon unggah foto poster atau masukkan URL gambar sebelum menyimpan.');
+      setFormError('Mohon unggah foto poster atau masukkan URL gambar sebelum menyimpan.');
       return;
     }
+    if (!isValidImageSource(imageUrl)) {
+      setFormError('URL gambar tidak valid. Gunakan URL HTTP(S), path lokal, atau unggah gambar.');
+      return;
+    }
+    if (!formData.startDate || !formData.endDate || formData.endDate < formData.startDate) {
+      setFormError('Tanggal mulai dan tanggal akhir wajib valid; tanggal akhir tidak boleh sebelum tanggal mulai.');
+      return;
+    }
+    if (!formData.ctaText?.trim()) {
+      setFormError('Teks tombol CTA wajib diisi.');
+      return;
+    }
+    if (!isValidTargetLink(formData.targetLink || '')) {
+      setFormError('Tautan tujuan tidak valid. Gunakan URL HTTP(S), path lokal, atau anchor (#).');
+      return;
+    }
+    setFormError('');
 
     setIsSaving(true);
 
     const payload: Omit<PromoBannerItem, 'id'> = {
       ...formData,
+      title: formData.title.trim(),
+      subtitle: formData.subtitle.trim(),
+      ctaText: formData.ctaText.trim(),
+      targetLink: formData.targetLink.trim(),
       isActive: !formData.isArchived,
       isArchived: Boolean(formData.isArchived),
       imageUrl
     };
 
+    const previousBanner = editingId ? banners.find((banner) => banner.id === editingId) : undefined;
     // Optimistic UI update
     if (editingId) {
       setBanners(prev => prev.map(b => b.id === editingId ? { ...b, ...payload, id: editingId } : b));
@@ -190,11 +222,10 @@ export const AdminBannersCMS: React.FC = () => {
       setIsModalOpen(false);
     } catch (err) {
       console.error('Error saving banner:', err);
-      if (editingId) {
-        const previous = banners.find(banner => banner.id === editingId);
-        if (previous) setBanners(items => items.map(banner => banner.id === editingId ? previous : banner));
+      if (previousBanner) {
+        setBanners((items) => items.map((banner) => banner.id === previousBanner.id ? previousBanner : banner));
       }
-      showToast('Gagal menyimpan banner. Silakan coba lagi.');
+      showToast('Gagal menyimpan banner ke Firestore. Data sebelumnya dipulihkan; silakan coba lagi.');
     } finally {
       setIsSaving(false);
     }
@@ -222,13 +253,17 @@ export const AdminBannersCMS: React.FC = () => {
 
   const handleDeleteBanner = async () => {
     if (!deleteConfirm.id) return;
+    setDeleteError('');
+    setIsDeleting(true);
     try {
       await deletePromoBannerFromFirestore(deleteConfirm.id);
       showToast('✓ Banner promo berhasil dihapus.');
       setDeleteConfirm({ isOpen: false, id: '', title: '' });
     } catch (err) {
       console.error('Error deleting banner:', err);
-      alert('Gagal menghapus banner.');
+      setDeleteError('Gagal menghapus banner dari Firestore. Data tetap tersimpan; periksa koneksi lalu coba lagi.');
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -246,8 +281,10 @@ export const AdminBannersCMS: React.FC = () => {
     <div className="space-y-6">
       {/* Toast Alert */}
       {toastMessage && (
-        <div className="fixed top-5 right-5 z-50 flex items-center gap-2.5 px-5 py-3.5 rounded-2xl bg-[#1A1A1A] text-white shadow-2xl border border-gray-700 text-xs animate-bounce">
-          <CheckCircle className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+        <div className={`fixed top-5 right-5 z-50 flex items-center gap-2.5 px-5 py-3.5 rounded-2xl bg-[#1A1A1A] text-white shadow-2xl text-xs animate-bounce ${toastMessage.startsWith('Gagal') ? 'border border-rose-500' : 'border border-gray-700'}`}>
+          {toastMessage.startsWith('Gagal')
+            ? <AlertCircle className="w-4 h-4 text-rose-400 flex-shrink-0" />
+            : <CheckCircle className="w-4 h-4 text-emerald-400 flex-shrink-0" />}
           <span className="font-semibold">{toastMessage}</span>
         </div>
       )}
@@ -500,7 +537,8 @@ export const AdminBannersCMS: React.FC = () => {
               </button>
             </div>
 
-            <form onSubmit={handleSaveBanner} className="p-5 sm:p-6 space-y-4">
+            <form noValidate onSubmit={handleSaveBanner} className="p-5 sm:p-6 space-y-4">
+              {formError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">{formError}</p>}
               
               {/* Format Ukuran Poster Selector */}
               <div>
@@ -664,6 +702,31 @@ export const AdminBannersCMS: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
+                    Tanggal Mulai Promo
+                  </label>
+                  <input
+                    type="date"
+                    value={formData.startDate || ''}
+                    onChange={(e) => setFormData({ ...formData, startDate: e.target.value })}
+                    className="w-full bg-[#F9F9F9] border border-gray-200 focus:border-[#A67C52] rounded-xl px-3 py-2.5 text-xs text-[#1A1A1A] outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
+                    Berlaku Sampai Tanggal
+                  </label>
+                  <input
+                    type="date"
+                    value={formData.endDate || ''}
+                    onChange={(e) => setFormData({ ...formData, endDate: e.target.value })}
+                    className="w-full bg-[#F9F9F9] border border-gray-200 focus:border-[#A67C52] rounded-xl px-3 py-2.5 text-xs text-[#1A1A1A] outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
                     Label Badge Promo
                   </label>
                   <input
@@ -674,18 +737,29 @@ export const AdminBannersCMS: React.FC = () => {
                     className="w-full bg-[#F9F9F9] border border-gray-200 focus:border-[#A67C52] rounded-xl px-3 py-2.5 text-xs text-[#1A1A1A] outline-none"
                   />
                 </div>
-
                 <div>
                   <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
-                    Berlaku Sampai Tanggal
+                    Teks Tombol CTA
                   </label>
                   <input
-                    type="date"
-                    value={formData.endDate}
-                    onChange={(e) => setFormData({ ...formData, endDate: e.target.value })}
+                    type="text"
+                    value={formData.ctaText || ''}
+                    onChange={(e) => setFormData({ ...formData, ctaText: e.target.value })}
                     className="w-full bg-[#F9F9F9] border border-gray-200 focus:border-[#A67C52] rounded-xl px-3 py-2.5 text-xs text-[#1A1A1A] outline-none"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
+                  Tautan Tujuan Tombol
+                </label>
+                <input
+                  type="url"
+                  value={formData.targetLink || ''}
+                  onChange={(e) => setFormData({ ...formData, targetLink: e.target.value })}
+                  className="w-full bg-[#F9F9F9] border border-gray-200 focus:border-[#A67C52] rounded-xl px-3 py-2.5 text-xs text-[#1A1A1A] outline-none"
+                />
               </div>
 
               <fieldset className="rounded-2xl border border-gray-200 bg-white p-4">
@@ -797,6 +871,7 @@ export const AdminBannersCMS: React.FC = () => {
                 Apakah Anda yakin ingin menghapus poster promo <strong className="text-gray-800">"{deleteConfirm.title}"</strong>?
               </p>
             </div>
+            {deleteError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-left text-xs text-rose-700">{deleteError}</p>}
             <div className="flex items-center justify-center gap-3 pt-2">
               <button
                 onClick={() => setDeleteConfirm({ isOpen: false, id: '', title: '' })}
@@ -806,9 +881,10 @@ export const AdminBannersCMS: React.FC = () => {
               </button>
               <button
                 onClick={handleDeleteBanner}
-                className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-all shadow-md cursor-pointer"
+                disabled={isDeleting}
+                className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-all shadow-md cursor-pointer disabled:cursor-not-allowed"
               >
-                Ya, Hapus
+                {isDeleting ? 'Menghapus...' : 'Ya, Hapus'}
               </button>
             </div>
           </div>

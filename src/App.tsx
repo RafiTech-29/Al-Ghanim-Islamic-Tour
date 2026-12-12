@@ -60,8 +60,6 @@ const getTabFromLocation = (allowAdmin: boolean = false): NavTabType => {
   const hash = window.location.hash.toLowerCase().replace(/^#\/?/, '');
   const target = hash || path;
 
-  // IMPORTANT: For initial load, NEVER automatically display Admin.
-  // Always display the Jamaah Dashboard / Beranda to public visitors.
   if (target.includes('admin')) {
     if (!allowAdmin) {
       if (window.location.hash.toLowerCase().includes('admin')) {
@@ -98,8 +96,9 @@ const getInitialCategoryFromLocation = (): string => {
 };
 
 export function App() {
-  const [activeTab, setActiveTab] = useState<NavTabType>(() => getTabFromLocation(false));
+  const [activeTab, setActiveTab] = useState<NavTabType>(() => getTabFromLocation(true));
   const [selectedServiceCategory, setSelectedServiceCategory] = useState<string>(getInitialCategoryFromLocation);
+  const [selectedDepartureMonth, setSelectedDepartureMonth] = useState<string>('all');
   const [selectedPartnershipTier, setSelectedPartnershipTier] = useState<'cabang' | 'agen' | 'marketer' | undefined>(undefined);
   const [detailPackageId, setDetailPackageId] = useState<string | null>(getPackageIdFromUrl);
   const [livePackages, setLivePackages] = useState<PackageScheduleItem[]>(DETAILED_SCHEDULES);
@@ -111,9 +110,7 @@ export function App() {
   // Subscribe to live packages from Firestore
   useEffect(() => {
     const unsubscribe = subscribeToPackages((items) => {
-      if (items && items.length > 0) {
-        setLivePackages(items.filter((item) => item.isActive !== false));
-      }
+      setLivePackages(items.filter((item) => item.isActive !== false && item.isArchived !== true));
     });
     return () => unsubscribe();
   }, []);
@@ -185,16 +182,6 @@ export function App() {
 
   // Sync state if user uses browser Back / Forward buttons or alters hash + Secret Admin Shortcut
   useEffect(() => {
-    // If the browser was previously stuck on #admin from past dev session, immediately clear it
-    if (window.location.hash.toLowerCase().includes('admin')) {
-      try {
-        window.history.replaceState(null, '', window.location.pathname);
-      } catch {
-        // ignore
-      }
-      setActiveTab('beranda');
-    }
-
     const handleLocationChange = () => {
       const detectedTab = getTabFromLocation(true);
       if (detectedTab === 'beranda' && activeTabRef.current === 'detail-paket') {
@@ -221,17 +208,24 @@ export function App() {
         const match = hashStr.match(/[?&](pkg|paket|id)=([^&]+)/i);
         if (match && match[2]) {
           const pkgParam = decodeURIComponent(match[2]);
+          const roomMatch = hashStr.match(/[?&]room=([^&]+)/i);
+          const roomType = roomMatch?.[1] ? decodeURIComponent(roomMatch[1]) : undefined;
           const found = livePackages.find(
             p => p.id === pkgParam || p.title.toLowerCase().includes(pkgParam.toLowerCase())
           ) || DETAILED_SCHEDULES.find(
             p => p.id === pkgParam || p.title.toLowerCase().includes(pkgParam.toLowerCase())
           );
           if (found) {
+            const selectedPrice = roomType === 'Triple'
+              ? found.priceTriple || found.triplePrice || found.price
+              : roomType === 'Double'
+                ? found.priceDouble || found.doublePrice || found.price
+                : found.priceQuad || found.quadPrice || found.price;
             setSelectedRegistrationPackage({
               id: found.id,
               name: found.title,
               category: found.category,
-              price: found.priceQuad || found.price,
+              price: selectedPrice,
               duration: found.duration,
               date: found.departureDate,
               airline: found.airline,
@@ -241,6 +235,7 @@ export function App() {
               quadPrice: found.priceQuad || found.price,
               triplePrice: found.priceTriple,
               doublePrice: found.priceDouble,
+              roomType,
               programHighlights: found.programHighlights
             });
             setTimeout(() => {
@@ -357,15 +352,19 @@ export function App() {
 
   const handleSelectServiceCategory = (cat: string) => {
     setSelectedServiceCategory(cat);
+    setSelectedDepartureMonth('all');
     handleTabChange('layanan');
   };
 
-  const handleHeroSearch = (category: string) => {
-    if (activeTab !== 'beranda') {
-      setActiveTab('beranda');
-    }
+  const handleHeroSearch = (category: string, month: string) => {
+    setSelectedServiceCategory(category || 'all');
+    setSelectedDepartureMonth(month || 'all');
+    setActiveTab('layanan');
+    const targetHash = category === 'haji-khusus' ? 'paket-haji' : 'paket-umroh';
+    window.history.pushState(null, '', `#${targetHash}`);
+    window.scrollTo({ top: 0, behavior: 'instant' });
     setTimeout(() => {
-      const el = document.getElementById('banyak-pilihan-paket');
+      const el = document.getElementById('jadwal-layanan');
       if (el) {
         el.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
@@ -399,12 +398,19 @@ export function App() {
       <PackageDetailPage
         packageId={detailPackageId || 'pkg-friendly-9d-wy'}
         onBackToHome={() => handleReturnFromStandalone('beranda')}
-        onRegisterPackage={(pkg) => {
+        onRegisterPackage={(pkg, selectedRoomType) => {
+          const roomType = selectedRoomType || 'Quad';
+          const selectedPrice = roomType === 'Triple'
+            ? pkg.triplePrice || pkg.priceTriple || pkg.price
+            : roomType === 'Double'
+              ? pkg.doublePrice || pkg.priceDouble || pkg.price
+              : pkg.quadPrice || pkg.priceQuad || pkg.price;
           handleRegisterPackage({
             id: pkg.id,
             name: pkg.title,
             category: pkg.category,
-            price: pkg.quadPrice || pkg.priceQuad || pkg.price,
+            price: selectedPrice,
+            roomType,
             duration: pkg.duration,
             date: pkg.departureDate,
             airline: pkg.airline,
@@ -519,6 +525,8 @@ export function App() {
               onOpenTabungan={() => setIsTabunganOpen(true)}
               onOpenBadalModal={() => setIsBadalModalOpen(true)}
               onRegisterPackage={handleRegisterPackage}
+              selectedMonth={selectedDepartureMonth}
+              onClearMonth={() => setSelectedDepartureMonth('all')}
             />
           </div>
         )}
@@ -646,6 +654,7 @@ export function App() {
       <ConciergeDrawer
         isOpen={isConciergeOpen}
         onClose={() => setIsConciergeOpen(false)}
+        onOpenConsultation={() => handleOpenConsultation('Konsultasi Privat via AI')}
       />
 
       <RegulationRatesModal

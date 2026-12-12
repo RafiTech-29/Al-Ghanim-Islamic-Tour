@@ -82,6 +82,8 @@ const GALLERY_COLLECTION = 'gallery';
 const TESTIMONIALS_COLLECTION = 'testimonials';
 
 let isSeedingInProgress = false;
+const packageRestoresInProgress = new Set<string>();
+const defaultPackageCategoriesToRestore = new Set(['haji-khusus', 'umroh-custom', 'tabungan', 'badal-umroh']);
 
 
 /**
@@ -797,12 +799,66 @@ export function subscribeToPackages(callback: (items: PackageScheduleItem[]) => 
   return onSnapshot(q, async (snapshot) => {
     if (!snapshot.empty) {
       hasInitialized = true;
-      const items: PackageScheduleItem[] = [];
-      snapshot.forEach((docSnap) => {
-        const data = docSnap.data() as Omit<PackageScheduleItem, 'id'>;
-        if (!data.isDeleted) {
-          items.push({ id: docSnap.id, ...data });
+      const storedItems = snapshot.docs.map((docSnap) => ({
+        id: docSnap.id,
+        ...docSnap.data()
+      } as PackageScheduleItem));
+      const storedById = new Map(storedItems.map((item) => [item.id, item]));
+      const defaultIds = new Set(DETAILED_SCHEDULES.map((item) => item.id));
+      const categoriesWithActivePackages = new Set(
+        storedItems
+          .filter((item) => !item.isDeleted && item.isActive !== false && item.isArchived !== true)
+          .map((item) => item.category)
+      );
+      DETAILED_SCHEDULES.forEach((item) => {
+        if (!storedById.has(item.id)) categoriesWithActivePackages.add(item.category);
+      });
+
+      const legacyArchivedDefaults = storedItems.filter((item) =>
+        defaultIds.has(item.id) &&
+        defaultPackageCategoriesToRestore.has(item.category) &&
+        !item.isDeleted &&
+        (item.isArchived === true || item.isActive === false) &&
+        item.archiveStatusManaged !== true &&
+        !categoriesWithActivePackages.has(item.category) &&
+        !packageRestoresInProgress.has(item.id)
+      );
+      const restoredIds = new Set<string>();
+      legacyArchivedDefaults.forEach((item) => packageRestoresInProgress.add(item.id));
+      for (const item of legacyArchivedDefaults) {
+        try {
+          await updatePackageInFirestore(item.id, {
+            isActive: true,
+            isArchived: false,
+            archivedAt: null,
+            archiveStatusManaged: true
+          });
+          restoredIds.add(item.id);
+        } catch (error) {
+          console.error(`Could not restore default ${item.category} package "${item.id}" from archive:`, error);
+        } finally {
+          packageRestoresInProgress.delete(item.id);
         }
+      }
+
+      const items: PackageScheduleItem[] = [];
+
+      DETAILED_SCHEDULES.forEach((defaultItem) => {
+        const storedItem = storedById.get(defaultItem.id);
+        if (storedItem?.isDeleted) return;
+
+        const mergedItem = storedItem ? { ...defaultItem, ...storedItem } : defaultItem;
+        if (restoredIds.has(defaultItem.id)) {
+          mergedItem.isActive = true;
+          mergedItem.isArchived = false;
+          mergedItem.archiveStatusManaged = true;
+        }
+        if (!mergedItem.image?.trim()) mergedItem.image = defaultItem.image;
+        items.push(mergedItem);
+      });
+
+      storedItems.forEach((item) => {
+        if (!defaultIds.has(item.id) && !item.isDeleted) items.push(item);
       });
       callback(items);
     } else {
@@ -1037,6 +1093,8 @@ export async function restoreDefaultGalleryToFirestore() {
       await setDoc(doc(db, GALLERY_COLLECTION, item.id), sanitizeFirestorePayload({
         ...item,
         isDeleted: false,
+        isActive: true,
+        isArchived: false,
         updatedAt: serverTimestamp()
       }), { merge: true });
     }
@@ -1058,7 +1116,7 @@ export interface AdminAuthConfig {
   lastChangedBy?: string;
 }
 
-export const DEFAULT_ADMIN_PASSWORDS = ['alghanim2026', 'garut525', 'admin'];
+export const DEFAULT_ADMIN_PASSWORDS = ['alghanim2026', 'garut525'];
 
 export function subscribeToAdminAuth(callback: (config: AdminAuthConfig | null) => void) {
   const docRef = doc(db, SETTINGS_COLLECTION, ADMIN_AUTH_DOC);
@@ -1155,6 +1213,9 @@ export async function updateTestimonialInFirestore(id: string, updates: Partial<
     const docRef = doc(db, TESTIMONIALS_COLLECTION, id);
     const cleaned = sanitizeFirestorePayload({ ...updates, id, updatedAt: serverTimestamp() });
     delete cleaned.id;
+    if (Object.prototype.hasOwnProperty.call(updates, 'adminReply') && updates.adminReply == null) {
+      cleaned.adminReply = deleteField();
+    }
     await setDoc(docRef, cleaned, { merge: true });
   } catch (error) {
     console.error('Error updating testimonial in Firestore:', error);

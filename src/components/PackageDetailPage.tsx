@@ -44,7 +44,7 @@ import { jsPDF } from 'jspdf';
 interface PackageDetailPageProps {
   packageId?: string | null;
   onBackToHome: () => void;
-  onRegisterPackage?: (pkg: PackageScheduleItem) => void;
+  onRegisterPackage?: (pkg: PackageScheduleItem, selectedRoomType?: 'Quad' | 'Triple' | 'Double') => void;
   onOpenConsultation?: (topic: string) => void;
 }
 
@@ -59,9 +59,7 @@ export const PackageDetailPage: React.FC<PackageDetailPageProps> = ({
   // Subscribe to real-time package updates from Firestore (synchronizes with Admin CMS)
   useEffect(() => {
     const unsubscribe = subscribeToPackages((items) => {
-      if (items && items.length > 0) {
-        setPackagesList(items.filter((item) => !item.isArchived && item.isActive !== false));
-      }
+      setPackagesList(items.filter((item) => item.isArchived !== true && item.isActive !== false));
     });
     return () => unsubscribe();
   }, []);
@@ -70,6 +68,20 @@ export const PackageDetailPage: React.FC<PackageDetailPageProps> = ({
   const pkg: PackageScheduleItem = packagesList.find(p => p.id === packageId) 
     || (packageId?.toLowerCase().includes('badal') ? packagesList.find(p => p.category === 'badal-umroh' || p.id.includes('badal') || p.title.toLowerCase().includes('badal')) : null)
     || packagesList[0];
+  if (!pkg) {
+    return (
+      <section className="min-h-[60vh] flex flex-col items-center justify-center gap-4 px-6 text-center">
+        <p className="font-semibold text-gray-700">Saat ini belum ada paket yang tersedia.</p>
+        <button
+          type="button"
+          onClick={onBackToHome}
+          className="rounded-xl bg-[#A67C52] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#8E653E] transition-colors cursor-pointer"
+        >
+          Kembali
+        </button>
+      </section>
+    );
+  }
 
   // Check if current package is Badal Umroh
   const isBadal = Boolean(
@@ -119,20 +131,42 @@ export const PackageDetailPage: React.FC<PackageDetailPageProps> = ({
   const [isDownloadingItinerary, setIsDownloadingItinerary] = useState(false);
   const [isDownloadingFlyer, setIsDownloadingFlyer] = useState(false);
   const [downloadNotice, setDownloadNotice] = useState<string | null>(null);
+  const [selectedRoomType, setSelectedRoomType] = useState<'Quad' | 'Triple' | 'Double'>('Quad');
+
+  useEffect(() => {
+    setSelectedRoomType('Quad');
+  }, [pkg.id]);
 
   // Construct current shareable link
   const currentUrl = typeof window !== 'undefined' 
-    ? `${window.location.origin}${window.location.pathname}#/detail-paket?id=${pkg.id}`
-    : `https://alghanim.co.id/#/detail-paket?id=${pkg.id}`;
+    ? `${window.location.origin}${window.location.pathname}#/detail-paket?id=${encodeURIComponent(pkg.id)}`
+    : `https://alghanim.co.id/#/detail-paket?id=${encodeURIComponent(pkg.id)}`;
 
   const shareText = `Assalamu'alaikum, cek detail Paket ${pkg.title} (${pkg.departureDate}) bersama AL-GHANIM Islamic Tour. Akses Itinerary & Flyer resmi di sini: ${currentUrl}`;
   const waShareUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(shareText)}`;
 
-  const handleCopyLink = () => {
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(currentUrl);
+  const handleCopyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(currentUrl);
       setCopiedLink(true);
       setTimeout(() => setCopiedLink(false), 2500);
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = currentUrl;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      let copied = false;
+      try {
+        textarea.select();
+        copied = document.execCommand('copy');
+      } finally {
+        document.body.removeChild(textarea);
+      }
+      if (copied) {
+        setCopiedLink(true);
+        setTimeout(() => setCopiedLink(false), 2500);
+      }
     }
   };
 
@@ -153,13 +187,13 @@ export const PackageDetailPage: React.FC<PackageDetailPageProps> = ({
   };
 
   // Download or Open Itinerary PDF (Prioritizes Admin-uploaded PDF/Word/Canva, falls back to Al-Ghanim generator)
-  const handleDownloadItineraryPdf = () => {
+  const handleDownloadItineraryPdf = async () => {
     setIsDownloadingItinerary(true);
     setDownloadNotice(isCustomItineraryAvailable(pkg) ? 'Membuka dokumen resmi Itinerary...' : 'Sedang mengunduh dokumen PDF Itinerary...');
     setTimeout(() => setDownloadNotice(null), 3500);
 
     try {
-      downloadOrOpenPackageItinerary(pkg);
+      await downloadOrOpenPackageItinerary(pkg);
     } catch (e) {
       console.error('PDF error', e);
       window.print();
@@ -169,13 +203,13 @@ export const PackageDetailPage: React.FC<PackageDetailPageProps> = ({
   };
 
   // Download or Open Flyer PDF (Prioritizes Admin-uploaded Flyer/Canva, falls back to Al-Ghanim generator)
-  const handleDownloadFlyerPdf = () => {
+  const handleDownloadFlyerPdf = async () => {
     setIsDownloadingFlyer(true);
     setDownloadNotice(isCustomFlyerAvailable(pkg) ? 'Membuka dokumen resmi Brosur Flyer...' : 'Sedang mengunduh dokumen PDF Flyer Brosur...');
     setTimeout(() => setDownloadNotice(null), 3500);
 
     try {
-      downloadOrOpenPackageFlyer(pkg);
+      await downloadOrOpenPackageFlyer(pkg);
     } catch (e) {
       console.error('Flyer PDF error', e);
       window.print();
@@ -206,11 +240,24 @@ export const PackageDetailPage: React.FC<PackageDetailPageProps> = ({
     ? 'https://images.unsplash.com/photo-1565552645632-d725f8bfc19a?auto=format&fit=crop&w=1400&q=85'
     : 'https://images.unsplash.com/photo-1591604129939-f1efa4d9f7fa?auto=format&fit=crop&w=1400&q=85';
 
+  const isFullBooked = Boolean(pkg.isFullBooked || pkg.availableSeats <= 0);
+  const roomPrices: Record<'Quad' | 'Triple' | 'Double', string> = {
+    Quad: pkg.quadPrice || pkg.priceQuad || pkg.price,
+    Triple: pkg.triplePrice || pkg.priceTriple || pkg.price,
+    Double: pkg.doublePrice || pkg.priceDouble || pkg.price
+  };
+  const roomOptions: { value: 'Quad' | 'Triple' | 'Double'; label: string }[] = [
+    { value: 'Quad', label: 'Quad (Ber-4)' },
+    { value: 'Triple', label: 'Triple (Ber-3)' },
+    { value: 'Double', label: 'Double (Ber-2)' }
+  ];
+
   const handleDaftarClick = () => {
+    if (isFullBooked) return;
     if (onRegisterPackage) {
-      onRegisterPackage(pkg);
+      onRegisterPackage(pkg, selectedRoomType);
     } else {
-      window.location.hash = `#/kontak?pkg=${encodeURIComponent(pkg.id || pkg.title)}`;
+      window.location.hash = `#/kontak?pkg=${encodeURIComponent(pkg.id || pkg.title)}&room=${encodeURIComponent(selectedRoomType)}`;
       window.location.reload();
     }
   };
@@ -388,26 +435,51 @@ export const PackageDetailPage: React.FC<PackageDetailPageProps> = ({
           </div>
 
           {/* Pricing Highlight Pill (Gambar 4) */}
-          <div className="bg-[#FAF8F5] border border-[#A67C52]/20 rounded-2xl p-4 flex items-center justify-between">
-            <div>
-              <span className="text-[11px] text-gray-500 font-medium block">Biaya Paket Quad Room (Mulai)</span>
-              <div className="flex items-baseline gap-2">
-                {pkg.originalPrice && (
-                  <span className="text-xs text-red-500 line-through font-semibold">
-                    {pkg.originalPrice}
+          <div className="bg-[#FAF8F5] border border-[#A67C52]/20 rounded-2xl p-4 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <span className="text-[11px] text-gray-500 font-medium block">
+                  Biaya Paket {selectedRoomType} Room (Mulai)
+                </span>
+                <div className="flex items-baseline gap-2">
+                  {pkg.originalPrice && (
+                    <span className="text-xs text-red-500 line-through font-semibold">
+                      {pkg.originalPrice}
+                    </span>
+                  )}
+                  <span className="text-xl sm:text-2xl font-bold text-[#A67C52]">
+                    {roomPrices[selectedRoomType]}
                   </span>
-                )}
-                <span className="text-xl sm:text-2xl font-bold text-[#A67C52]">
-                  {pkg.price}
+                </div>
+              </div>
+
+              <div className="text-right">
+                <span className="inline-block px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">
+                  {isFullBooked ? 'Kuota Penuh (Full Booked)' : `Tersisa ${pkg.availableSeats} Seat`}
                 </span>
               </div>
             </div>
 
-            <div className="text-right">
-              <span className="inline-block px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">
-                {pkg.availableSeats > 0 ? `Tersisa ${pkg.availableSeats} Seat` : 'Seat Penuh'}
-              </span>
-            </div>
+            {!isBadal && (
+              <div className="grid grid-cols-3 gap-2">
+                {roomOptions.map((room) => (
+                  <button
+                    key={room.value}
+                    type="button"
+                    onClick={() => setSelectedRoomType(room.value)}
+                    aria-pressed={selectedRoomType === room.value}
+                    className={`rounded-xl border px-2 py-2 text-center transition-colors cursor-pointer ${
+                      selectedRoomType === room.value
+                        ? 'border-[#A67C52] bg-white text-[#704828] shadow-sm'
+                        : 'border-gray-200 bg-white/70 text-gray-600 hover:border-[#A67C52]/50'
+                    }`}
+                  >
+                    <span className="block text-[10px] font-bold sm:text-xs">{room.label}</span>
+                    <span className="block text-[10px] font-semibold">{roomPrices[room.value]}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
         </div>
@@ -427,9 +499,14 @@ export const PackageDetailPage: React.FC<PackageDetailPageProps> = ({
 
           <button
             onClick={handleDaftarClick}
-            className="py-2.5 px-6 rounded-xl bg-gradient-to-r from-[#D9A74A] to-[#C5A059] hover:brightness-105 text-[#2B1B12] font-black text-xs sm:text-sm tracking-wide shadow-sm transition-all transform active:scale-95 cursor-pointer whitespace-nowrap"
+            disabled={isFullBooked}
+            className={`py-2.5 px-6 rounded-xl bg-gradient-to-r from-[#D9A74A] to-[#C5A059] text-[#2B1B12] font-black text-xs sm:text-sm tracking-wide shadow-sm transition-all whitespace-nowrap ${
+              isFullBooked
+                ? 'opacity-50 cursor-not-allowed'
+                : 'hover:brightness-105 transform active:scale-95 cursor-pointer'
+            }`}
           >
-            Daftar
+            {isFullBooked ? 'Kuota Penuh' : 'Daftar'}
           </button>
         </div>
 
